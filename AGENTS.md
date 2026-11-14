@@ -28,3 +28,6 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+## Game architecture
+- Game rules live in src/game/sim.ts (plain TS, no React/three); the 3D scene and HUD only read its state, so rules stay unit-testable in src/game/sim.test.ts.
