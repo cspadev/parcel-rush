@@ -80,7 +80,7 @@ export function generate(seed: number) {
     const [w, d, hopable] = DIMS[kind];
     obstacles.push({ id: id++, kind, s, x, vs, vx, w, d, hopable, hit: false, passed: false });
   };
-  const pick = <T,>(a: readonly T[]) => a[Math.floor(r() * a.length)];
+  const pick = <T,>(a: readonly T[]) => a[Math.floor(r() * a.length)]!;
   for (let s = 70; s < TRACK_LENGTH - 60; s += 14 + r() * 16) {
     const z = zoneAt(s);
     const x = (r() * 2 - 1) * 5;
@@ -109,7 +109,7 @@ export function generate(seed: number) {
   const kinds = ["mailbox", "porch", "porch", "kiosk", "porch"] as const;
   for (let i = 0; i < START_PACKAGES; i++) {
     const s = 120 + i * ((TRACK_LENGTH - 200) / START_PACKAGES) + r() * 40;
-    targets.push({ id: i, s, side: r() < 0.5 ? -1 : 1, kind: kinds[zoneAt(s)], delivered: false });
+    targets.push({ id: i, s, side: r() < 0.5 ? -1 : 1, kind: kinds[zoneAt(s)]!, delivered: false });
   }
   return { obstacles, targets };
 }
@@ -215,7 +215,7 @@ export function step(g: Game, inp: Input, dtRaw: number) {
   g.topSpeed = Math.max(g.topSpeed, kmh);
   g.heat = Math.min(1, Math.max(0, (kmh - 40) / 45));
   const z = zoneAt(g.s);
-  if (z !== g.zone) { g.zone = z; g.sounds.push("zone"); pop(g, `ZONE ${z + 1}: ${ZONES[z].name.toUpperCase()}`, "info"); }
+  if (z !== g.zone) { g.zone = z; g.sounds.push("zone"); pop(g, `ZONE ${z + 1}: ${ZONES[z]!.name.toUpperCase()}`, "info"); }
   g.shake = Math.max(0, g.shake - dt * 2);
 
   // obstacles

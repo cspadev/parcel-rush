@@ -36,7 +36,7 @@ function Ground() {
       xs.forEach((x, i) => {
         const edge = Math.abs(x) > 9 ? 0.6 : 0;
         pos.push(x, h + edge - (band[i] === "road" ? 0.02 : 0), -s);
-        c.set(ZONE_COL[z][band[i]]); col.push(c.r, c.g, c.b);
+        c.set(ZONE_COL[z]![band[i]!]); col.push(c.r, c.g, c.b);
         uv.push(x / 3, s / 3);
       });
       rows++;
@@ -74,7 +74,7 @@ function Scenery() {
         const r = seeded(i);
         if (z === 0 || z === 1 || z === 4) {
           const w = 6 + r * 4; const h = (z === 4 ? 10 : 5) + seeded(i + 3) * 9;
-          builds.push([side * (z === 4 ? 10.5 : 14 + r * 3), height(s) + h / 2, -s, w, h, pal[Math.floor(seeded(i + 7) * pal.length)]]);
+          builds.push([side * (z === 4 ? 10.5 : 14 + r * 3), height(s) + h / 2, -s, w, h, pal[Math.floor(seeded(i + 7) * pal.length)]!]);
         } else if (r > 0.25) trees.push([side * (11 + r * 10), height(s), -s]);
       }
       if ((z === 0 || z === 4) && Math.floor(s / 9) % 2 === 0) dashes.push(s);
@@ -166,7 +166,7 @@ function ObModel({ o }: { o: Obstacle }) {
       return (<group rotation={[0, o.vx !== 0 ? Math.PI / 2 : 0, 0]}>
         <mesh position={[0, 0.65, 0]} material={mat} castShadow><boxGeometry args={[1.9, 0.8, 4.1]} /></mesh>
         <mesh position={[0, 1.3, 0.2]} material={M.glass}><boxGeometry args={[1.6, 0.6, 2]} /></mesh>
-        {[[-0.95, 1.3], [0.95, 1.3], [-0.95, -1.3], [0.95, -1.3]].map(([x, z], i) => <mesh key={i} position={[x, 0.35, z]} rotation={[0, 0, Math.PI / 2]} material={M.tire}><cylinderGeometry args={[0.35, 0.35, 0.3, 12]} /></mesh>)}
+        {([[-0.95, 1.3], [0.95, 1.3], [-0.95, -1.3], [0.95, -1.3]] as [number, number][]).map(([x, z], i) => <mesh key={i} position={[x, 0.35, z]} rotation={[0, 0, Math.PI / 2]} material={M.tire}><cylinderGeometry args={[0.35, 0.35, 0.3, 12]} /></mesh>)}
       </group>);
     }
     case "pedestrian": return (<group>
@@ -211,7 +211,7 @@ function ObModel({ o }: { o: Obstacle }) {
     case "dog": return (<group>
       <mesh position={[0, 0.45, 0]} scale={[0.3, 0.3, 0.6]} material={M.brown} castShadow><sphereGeometry args={[1, 10, 8]} /></mesh>
       <mesh position={[0, 0.75, 0.5]} material={M.brown}><sphereGeometry args={[0.2, 8, 6]} /></mesh>
-      {[[-0.15, 0.3], [0.15, 0.3], [-0.15, -0.3], [0.15, -0.3]].map(([x, z], i) => <mesh key={i} position={[x, 0.15, z]} material={M.brown}><boxGeometry args={[0.08, 0.3, 0.08]} /></mesh>)}
+      {([[-0.15, 0.3], [0.15, 0.3], [-0.15, -0.3], [0.15, -0.3]] as [number, number][]).map(([x, z], i) => <mesh key={i} position={[x, 0.15, z]} material={M.brown}><boxGeometry args={[0.08, 0.3, 0.08]} /></mesh>)}
     </group>);
   }
 }

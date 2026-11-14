@@ -43,7 +43,7 @@ export function Hud({ g }: { g: Game }) {
         <div className={`${panel} w-48 p-2 text-xs sm:w-60 sm:p-2.5 sm:text-sm`}>
           <div className="flex items-center gap-1.5 font-display text-base text-primary"><MapPin className="size-4" />DELIVER THE PACKAGE</div>
           <div className="font-bold">{t ? `${TNAME[t.kind]} · ${t.side < 0 ? "left (Q)" : "right (E)"} · ${Math.max(0, Math.round(dz))} m` : "Ride to the next drop"}</div>
-          <div className="mt-1 text-xs opacity-75">Zone {g.zone + 1}: {ZONES[g.zone].name}</div>
+          <div className="mt-1 text-xs opacity-75">Zone {g.zone + 1}: {ZONES[g.zone]!.name}</div>
           <ul className="mt-1.5 hidden space-y-0.5 text-xs sm:block">
             <li className="flex items-center gap-1.5">{kmh >= 40 ? <Check className="size-3 text-good" /> : <Circle className="size-3" />}Stay above 40 km/h</li>
             <li className="flex items-center gap-1.5">{g.damage < 50 ? <Check className="size-3 text-good" /> : <Circle className="size-3" />}Avoid major damage</li>
