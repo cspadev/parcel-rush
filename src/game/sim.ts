@@ -10,9 +10,9 @@ export const ZONES = [
 ] as const;
 
 export const ROAD_HALF = 6.2; // rideable half-width incl. sidewalks
-export const ACCEL = 5.2; // pedal m/s²
+export const ACCEL = 8.5; // pedal m/s²
 export const BRAKE = 11;
-export const DRAG = 0.0028; // per v²
+export const DRAG = 0.0018; // per v²
 export const ROLL = 0.35;
 export const GRAVITY = 9.8;
 export const HOP_V = 5.6;
@@ -20,6 +20,9 @@ export const STEER = 0.32; // lateral speed per m/s forward
 export const MAX_RISK = 5;
 export const BASE_TIP = 10;
 export const START_PACKAGES = 14;
+export const BOOST_DURATION = 2.4;
+export const BOOST_COOLDOWN = 6;
+export const BOOST_ACCEL = 14;
 
 export type ObKind =
   | "car" | "pedestrian" | "mower" | "goose" | "flamingo" | "cart"
@@ -42,12 +45,13 @@ export interface Game {
   damage: number; packages: number; tips: number; combo: number; risk: number;
   topSpeed: number; perfect: number; delivered: number; riskScore: number; nearMisses: number;
   time: number; zone: number; heat: number;
+  boostTime: number; boostCooldown: number; boostHeld: boolean;
   obstacles: Obstacle[]; targets: Target[]; popups: Popup[]; sounds: SoundEvent[];
   shake: number; lastToss: { side: -1 | 1; t: number; result: string } | null;
   seed: number;
 }
 
-export interface Input { left: boolean; right: boolean; up: boolean; down: boolean; hop: boolean; tossL: boolean; tossR: boolean }
+export interface Input { left: boolean; right: boolean; up: boolean; down: boolean; hop: boolean; tossL: boolean; tossR: boolean; boost?: boolean }
 
 function rng(seed: number) {
   let a = seed >>> 0;
@@ -56,11 +60,15 @@ function rng(seed: number) {
 
 export function height(s: number): number {
   const c = Math.max(0, Math.min(TRACK_LENGTH, s));
-  if (c < 600) { const u = c / 600; return 95 - 95 * u; } // straight ~16% grade
+  if (c < 600) {
+    // A gentle crest, a frightening 52% chute, then a smooth run-out.
+    const u = c / 600;
+    return 210 * (1 - u) + 16 * Math.sin(2 * Math.PI * u);
+  }
   if (c < 1200) return 0;
   if (c < 1800) return Math.sin(((c - 1200) / 600) * Math.PI * 3) * 3;
-  if (c < 2400) return -((c - 1800) / 600) * 12;
-  return -12 - ((c - 2400) / 600) * 30;
+  if (c < 2400) return -((c - 1800) / 600) * 72;
+  return -72 - ((c - 2400) / 600) * 105;
 }
 export function slope(s: number) { return (height(s + 1) - height(s - 1)) / 2; }
 export function zoneAt(s: number) { return Math.min(4, Math.max(0, Math.floor(s / ZONE_LEN))); }
@@ -80,7 +88,7 @@ export function generate(seed: number) {
     const [w, d, hopable] = DIMS[kind];
     obstacles.push({ id: id++, kind, s, x, vs, vx, w, d, hopable, hit: false, passed: false });
   };
-  const pick = <T,>(a: readonly T[]) => a[Math.floor(r() * a.length)]!;
+  const pick = <T,>(a: readonly [T, ...T[]]): T => a[Math.floor(r() * a.length)] ?? a[0];
   for (let s = 70; s < TRACK_LENGTH - 60; s += 14 + r() * 16) {
     const z = zoneAt(s);
     const x = (r() * 2 - 1) * 5;
@@ -109,7 +117,7 @@ export function generate(seed: number) {
   const kinds = ["mailbox", "porch", "porch", "kiosk", "porch"] as const;
   for (let i = 0; i < START_PACKAGES; i++) {
     const s = 120 + i * ((TRACK_LENGTH - 200) / START_PACKAGES) + r() * 40;
-    targets.push({ id: i, s, side: r() < 0.5 ? -1 : 1, kind: kinds[zoneAt(s)]!, delivered: false });
+    targets.push({ id: i, s, side: r() < 0.5 ? -1 : 1, kind: kinds[zoneAt(s)] ?? "porch", delivered: false });
   }
   return { obstacles, targets };
 }
@@ -121,6 +129,7 @@ export function newGame(seed = Date.now() % 100000): Game {
     damage: 0, packages: START_PACKAGES, tips: 0, combo: 0, risk: 1,
     topSpeed: 0, perfect: 0, delivered: 0, riskScore: 0, nearMisses: 0,
     time: 0, zone: 0, heat: 0, obstacles, targets, popups: [], sounds: [], shake: 0, lastToss: null, seed,
+    boostTime: 0, boostCooldown: 0, boostHeld: false,
   };
 }
 
@@ -186,11 +195,22 @@ export function step(g: Game, inp: Input, dtRaw: number) {
   if (g.phase !== "run") return;
   const dt = Math.min(dtRaw, 0.05);
   g.time += dt;
+  g.boostTime = Math.max(0, g.boostTime - dt);
+  g.boostCooldown = Math.max(0, g.boostCooldown - dt);
+  if (inp.boost && !g.boostHeld && g.boostCooldown === 0 && !inp.down) {
+    g.boostTime = BOOST_DURATION;
+    g.boostCooldown = BOOST_DURATION + BOOST_COOLDOWN;
+    g.sounds.push("hop");
+    pop(g, "STAND & SPRINT!", "great");
+  }
+  g.boostHeld = Boolean(inp.boost);
+  if (inp.down) g.boostTime = 0;
   // forward
   const sl = slope(g.s);
   let a = -GRAVITY * sl * 0.9 - DRAG * g.v * g.v - ROLL;
   if (inp.up) a += ACCEL * Math.max(0.25, 1 - g.v / 20);
   if (inp.down) a -= BRAKE;
+  if (g.boostTime > 0) a += BOOST_ACCEL;
   if (g.y > 0) a = -DRAG * g.v * g.v;
   g.v = Math.max(inp.down ? 0 : 2, g.v + a * dt);
   g.s += g.v * dt;
@@ -213,9 +233,9 @@ export function step(g: Game, inp: Input, dtRaw: number) {
 
   const kmh = g.v * 3.6;
   g.topSpeed = Math.max(g.topSpeed, kmh);
-  g.heat = Math.min(1, Math.max(0, (kmh - 40) / 45));
+  g.heat = Math.min(1, Math.max(0, (kmh - 45) / 65));
   const z = zoneAt(g.s);
-  if (z !== g.zone) { g.zone = z; g.sounds.push("zone"); pop(g, `ZONE ${z + 1}: ${ZONES[z]!.name.toUpperCase()}`, "info"); }
+  if (z !== g.zone) { g.zone = z; g.sounds.push("zone"); pop(g, `ZONE ${z + 1}: ${(ZONES[z] ?? ZONES[0]).name.toUpperCase()}`, "info"); }
   g.shake = Math.max(0, g.shake - dt * 2);
 
   // obstacles

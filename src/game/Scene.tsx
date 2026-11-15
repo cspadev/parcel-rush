@@ -1,9 +1,14 @@
-import { useMemo, useRef, useEffect } from "react";
+import { useMemo, useRef, useEffect, Suspense } from "react";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
-import { Environment, Lightformer } from "@react-three/drei";
+import { Environment, Lightformer, useTexture } from "@react-three/drei";
 import * as THREE from "three";
 import { height, slope, step, TRACK_LENGTH, TARGET_X, SWEET, GREEN, YELLOW, zoneAt, type Game, type Obstacle, type Target } from "./sim";
 import { input } from "./input";
+import { DetailedCyclist, DetailedStreet } from "./Models";
+import facade from "@/assets/stone-facade.jpg";
+import asphalt from "@/assets/textures/asphalt-Diffuse.jpg.asset.json";
+import asphaltNormal from "@/assets/textures/asphalt-nor_gl.jpg.asset.json";
+import asphaltRough from "@/assets/textures/asphalt-Rough.jpg.asset.json";
 import { play, updateAudio } from "./audio";
 
 const ZONE_COL = [
@@ -16,7 +21,8 @@ const ZONE_COL = [
 
 function noiseTexture() {
   const c = document.createElement("canvas"); c.width = c.height = 128;
-  const x = c.getContext("2d")!;
+  const x = c.getContext("2d");
+  if (!x) return new THREE.CanvasTexture(c);
   x.fillStyle = "#fff"; x.fillRect(0, 0, 128, 128);
   for (let i = 0; i < 2200; i++) { const v = 200 + Math.random() * 55; x.fillStyle = `rgb(${v},${v},${v})`; x.fillRect(Math.random() * 128, Math.random() * 128, 2, 2); }
   x.strokeStyle = "rgba(0,0,0,0.12)"; x.lineWidth = 2;
@@ -25,6 +31,8 @@ function noiseTexture() {
 }
 
 function Ground() {
+  const maps = useTexture([asphalt.url, asphaltNormal.url, asphaltRough.url]);
+  useEffect(() => { maps.forEach((t, i) => { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; if (i === 0) t.colorSpace = THREE.SRGBColorSpace; t.needsUpdate = true; }); }, [maps]);
   const { geo, tex } = useMemo(() => {
     const xs = [-60, -9, -6.6, -4.6, 4.6, 6.6, 9, 60];
     const band = ["grass", "grass", "side", "road", "road", "side", "grass", "grass"] as const;
@@ -36,7 +44,7 @@ function Ground() {
       xs.forEach((x, i) => {
         const edge = Math.abs(x) > 9 ? 0.6 : 0;
         pos.push(x, h + edge - (band[i] === "road" ? 0.02 : 0), -s);
-        c.set(ZONE_COL[z]![band[i]!]); col.push(c.r, c.g, c.b);
+        c.set((ZONE_COL[z] ?? { road: "gray", side: "silver", grass: "green" })[band[i] ?? "grass"]); col.push(c.r, c.g, c.b);
         uv.push(x / 3, s / 3);
       });
       rows++;
@@ -51,14 +59,27 @@ function Ground() {
     g.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
     g.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
     g.setIndex(idx); g.computeVertexNormals();
+    // Two contiguous material groups keep the entire road to two draw calls.
+    const verge: number[] = [], road: number[] = [];
+    for (let r = 0; r < rows - 1; r++) for (let i = 0; i < n - 1; i++) {
+      const offset = (r * (n - 1) + i) * 6;
+      (i === 3 ? road : verge).push(...idx.slice(offset, offset + 6));
+    }
+    g.setIndex([...verge, ...road]);
+    g.addGroup(0, verge.length, 0); g.addGroup(verge.length, road.length, 1);
     return { geo: g, tex: noiseTexture() };
   }, []);
-  return <mesh geometry={geo} receiveShadow><meshStandardMaterial vertexColors map={tex} roughness={0.9} /></mesh>;
+  return <mesh geometry={geo} receiveShadow>
+    <meshStandardMaterial attach="material-0" vertexColors map={tex} roughness={0.95} />
+    <meshStandardMaterial attach="material-1" map={maps[0] ?? null} normalMap={maps[1] ?? null} normalScale={new THREE.Vector2(0.6, 0.6)} roughnessMap={maps[2] ?? null} roughness={0.92} />
+  </mesh>;
 }
 
 function seeded(n: number) { const x = Math.sin(n * 127.1) * 43758.5453; return x - Math.floor(x); }
 
 function Scenery() {
+  const facadeMap = useTexture(facade);
+  facadeMap.colorSpace = THREE.SRGBColorSpace;
   const bRef = useRef<THREE.InstancedMesh>(null); const tRef = useRef<THREE.InstancedMesh>(null); const cRef = useRef<THREE.InstancedMesh>(null);
   const dRef = useRef<THREE.InstancedMesh>(null);
   const data = useMemo(() => {
@@ -73,8 +94,8 @@ function Scenery() {
         i++;
         const r = seeded(i);
         if (z === 0 || z === 1 || z === 4) {
-          const w = 6 + r * 4; const h = (z === 4 ? 10 : 5) + seeded(i + 3) * 9;
-          builds.push([side * (z === 4 ? 10.5 : 14 + r * 3), height(s) + h / 2, -s, w, h, pal[Math.floor(seeded(i + 7) * pal.length)]!]);
+          const w = 7 + r * 3; const h = (z === 4 ? 12 : 7) + seeded(i + 3) * 7;
+          builds.push([side * (z === 4 ? 24 : 25 + r * 3), height(s) + h / 2, -s, w, h, pal[Math.floor(seeded(i + 7) * pal.length)] ?? "linen"]);
         } else if (r > 0.25) trees.push([side * (11 + r * 10), height(s), -s]);
       }
       if ((z === 0 || z === 4) && Math.floor(s / 9) % 2 === 0) dashes.push(s);
@@ -83,21 +104,21 @@ function Scenery() {
   }, []);
   useEffect(() => {
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), c = new THREE.Color();
-    data.builds.forEach(([x, y, z, w, h, col], i) => { m.compose(new THREE.Vector3(x, y, z), q, new THREE.Vector3(w, h, 8)); bRef.current!.setMatrixAt(i, m); bRef.current!.setColorAt(i, c.set(col)); });
+    data.builds.forEach(([x, y, z, w, h, col], i) => { m.compose(new THREE.Vector3(x, y, z), q, new THREE.Vector3(w, h, 8)); bRef.current?.setMatrixAt(i, m); bRef.current?.setColorAt(i, c.set(col)); });
     data.trees.forEach(([x, y, z], i) => {
       const k = 0.8 + seeded(i) * 0.7;
-      m.compose(new THREE.Vector3(x, y + 1.5 * k, z), q, new THREE.Vector3(k, k, k)); tRef.current!.setMatrixAt(i, m);
-      m.compose(new THREE.Vector3(x, y + 4 * k, z), q, new THREE.Vector3(k * 2.4, k * 2.6, k * 2.4)); cRef.current!.setMatrixAt(i, m);
-      cRef.current!.setColorAt(i, c.set(zoneAt(-z) === 3 ? "#7cae3c" : "#4f8a34").offsetHSL(seeded(i + 1) * 0.06, 0, (seeded(i + 2) - 0.5) * 0.1));
+      m.compose(new THREE.Vector3(x, y + 1.5 * k, z), q, new THREE.Vector3(k, k, k)); tRef.current?.setMatrixAt(i, m);
+      m.compose(new THREE.Vector3(x, y + 4 * k, z), q, new THREE.Vector3(k * 2.4, k * 2.6, k * 2.4)); cRef.current?.setMatrixAt(i, m);
+      cRef.current?.setColorAt(i, c.set(zoneAt(-z) === 3 ? "#7cae3c" : "#4f8a34").offsetHSL(seeded(i + 1) * 0.06, 0, (seeded(i + 2) - 0.5) * 0.1));
     });
-    data.dashes.forEach((s, i) => { const e = new THREE.Euler(-Math.atan(slope(s)), 0, 0); m.compose(new THREE.Vector3(0, height(s) + 0.02, -s), new THREE.Quaternion().setFromEuler(e), new THREE.Vector3(0.18, 0.02, 3)); dRef.current!.setMatrixAt(i, m); });
-    [bRef, tRef, cRef, dRef].forEach((r) => { r.current!.instanceMatrix.needsUpdate = true; if (r.current!.instanceColor) r.current!.instanceColor.needsUpdate = true; });
+    data.dashes.forEach((s, i) => { const e = new THREE.Euler(-Math.atan(slope(s)), 0, 0); m.compose(new THREE.Vector3(0, height(s) + 0.02, -s), new THREE.Quaternion().setFromEuler(e), new THREE.Vector3(0.18, 0.02, 3)); dRef.current?.setMatrixAt(i, m); });
+    [bRef, tRef, cRef, dRef].forEach((r) => { const mesh = r.current; if (!mesh) return; mesh.instanceMatrix.needsUpdate = true; if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true; });
   }, [data]);
   return (
     <>
-      <instancedMesh ref={bRef} args={[undefined, undefined, data.builds.length]} castShadow receiveShadow><boxGeometry /><meshStandardMaterial roughness={0.8} /></instancedMesh>
+      <instancedMesh ref={bRef} args={[undefined, undefined, data.builds.length]} castShadow receiveShadow><boxGeometry /><meshStandardMaterial map={facadeMap} roughness={0.85} /></instancedMesh>
       <instancedMesh ref={tRef} args={[undefined, undefined, data.trees.length]}><cylinderGeometry args={[0.2, 0.3, 3]} /><meshStandardMaterial color="#6b4a2f" /></instancedMesh>
-      <instancedMesh ref={cRef} args={[undefined, undefined, data.trees.length]} castShadow><icosahedronGeometry args={[1, 0]} /><meshStandardMaterial flatShading roughness={0.9} /></instancedMesh>
+      <instancedMesh ref={cRef} args={[undefined, undefined, data.trees.length]} castShadow><icosahedronGeometry args={[1, 2]} /><meshStandardMaterial roughness={0.9} /></instancedMesh>
       <instancedMesh ref={dRef} args={[undefined, undefined, data.dashes.length]}><boxGeometry /><meshStandardMaterial color="#f4f1e8" /></instancedMesh>
       <Landmarks />
     </>
@@ -276,51 +297,25 @@ function Targets({ g }: { g: Game }) {
 }
 
 function Rider({ g }: { g: Game }) {
-  const root = useRef<THREE.Group>(null); const lean = useRef<THREE.Group>(null);
-  const wheels = useRef<THREE.Mesh[]>([]); const legs = useRef<THREE.Group>(null);
-  const parcel = useRef<THREE.Mesh>(null); const tossStart = useRef(-10); const lastT = useRef<number | null>(null);
-  useFrame((_, dt) => {
-    const h = height(g.s);
-    root.current!.position.set(g.x, h + g.y, -g.s);
-    root.current!.rotation.x = Math.atan(slope(g.s));
-    lean.current!.rotation.z = g.lean;
-    lean.current!.rotation.y = -g.vx * 0.04;
-    wheels.current.forEach((w) => w && (w.rotation.x -= g.v * dt / 0.36));
-    legs.current!.rotation.x = (input.up ? g.time * 10 : g.time * 2);
-    if (g.lastToss && g.lastToss.t !== lastT.current) { lastT.current = g.lastToss.t; tossStart.current = g.time; }
-    const k = (g.time - tossStart.current) / 0.45;
-    const p = parcel.current!;
-    if (k >= 0 && k <= 1 && g.lastToss) {
-      p.visible = true;
-      p.position.set(g.lastToss.side * TARGET_X * k, 1.6 + Math.sin(k * Math.PI) * 2.2, -SWEET * k * 0.6);
+  const root = useRef<THREE.Group>(null);
+  const parcel = useRef<THREE.Mesh>(null);
+  useFrame(() => {
+    if (!root.current) return;
+    root.current.position.set(g.x, height(g.s) + g.y, -g.s);
+    root.current.rotation.set(Math.atan(slope(g.s)), -g.vx * 0.035, g.lean);
+    const p = parcel.current;
+    if (!p) return;
+    const k = g.lastToss ? (g.time - g.lastToss.t) / 0.45 : 2;
+    p.visible = k >= 0 && k <= 1;
+    if (p.visible && g.lastToss) {
+      p.position.set(g.lastToss.side * TARGET_X * k, 1.6 + Math.sin(k * Math.PI) * 2.2, -SWEET * k);
       p.rotation.set(k * 9, k * 6, 0);
-    } else p.visible = false;
+    }
   });
-  return (
-    <group ref={root}>
-      <mesh ref={parcel} visible={false}><boxGeometry args={[0.45, 0.35, 0.45]} /><meshStandardMaterial color="#c8924d" /></mesh>
-      <group ref={lean}>
-        {[0.55, -0.55].map((z, i) => (
-          <mesh key={z} ref={(el) => { if (el) wheels.current[i] = el; }} position={[0, 0.36, z]} rotation={[0, Math.PI / 2, 0]} castShadow>
-            <torusGeometry args={[0.33, 0.045, 8, 24]} /><meshStandardMaterial color="#1c1c1c" />
-          </mesh>
-        ))}
-        <mesh position={[0, 0.6, 0]} rotation={[Math.PI / 2, 0, 0]} material={M.blue}><cylinderGeometry args={[0.035, 0.035, 1.05]} /></mesh>
-        <mesh position={[0, 0.62, -0.5]} rotation={[0.3, 0, 0]} material={M.blue}><cylinderGeometry args={[0.03, 0.03, 0.6]} /></mesh>
-        <mesh position={[0, 0.95, -0.58]} rotation={[0, 0, Math.PI / 2]} material={M.tire}><cylinderGeometry args={[0.025, 0.025, 0.6]} /></mesh>
-        <mesh position={[0, 0.88, 0.3]} material={M.tire}><boxGeometry args={[0.14, 0.05, 0.25]} /></mesh>
-        <mesh position={[0, 0.7, 0.62]}><boxGeometry args={[0.06, 0.06, 0.03]} /><meshStandardMaterial color="#ff2a2a" emissive="#ff2a2a" emissiveIntensity={2} toneMapped={false} /></mesh>
-        <group ref={legs} position={[0, 0.55, 0.05]}>
-          {[-1, 1].map((sd) => <mesh key={sd} position={[sd * 0.15, 0, sd * 0.15]} material={M.tire}><boxGeometry args={[0.04, 0.04, 0.3]} /></mesh>)}
-        </group>
-        {[-1, 1].map((sd) => <mesh key={sd} position={[sd * 0.15, 0.75, 0.1]} rotation={[0.4, 0, 0]} material={M.tire}><boxGeometry args={[0.13, 0.55, 0.14]} /></mesh>)}
-        <mesh position={[0, 1.15, 0.05]} rotation={[-0.5, 0, 0]} castShadow><boxGeometry args={[0.45, 0.65, 0.3]} /><meshStandardMaterial color="#e9a92a" /></mesh>
-        <mesh position={[0, 1.35, 0.3]} rotation={[-0.4, 0, 0]} castShadow><boxGeometry args={[0.6, 0.55, 0.42]} /><meshStandardMaterial color="#f2c230" roughness={0.5} /></mesh>
-        {[-1, 1].map((sd) => <mesh key={sd} position={[sd * 0.22, 1.15, -0.25]} rotation={[-1.1, 0, 0]} material={M.yellow}><boxGeometry args={[0.1, 0.55, 0.1]} /></mesh>)}
-        <mesh position={[0, 1.6, -0.18]}><sphereGeometry args={[0.17, 12, 10]} /><meshStandardMaterial color="#222" roughness={0.3} /></mesh>
-      </group>
-    </group>
-  );
+  return <group ref={root}>
+    <mesh ref={parcel} visible={false}><boxGeometry args={[0.45, 0.35, 0.45]} /><meshStandardMaterial color="burlywood" /></mesh>
+    <Suspense fallback={null}><DetailedCyclist g={g} /></Suspense>
+  </group>;
 }
 
 function Stepper({ g, onReady }: { g: Game; onReady: () => void }) {
@@ -332,48 +327,56 @@ function Stepper({ g, onReady }: { g: Game; onReady: () => void }) {
     const dt = Math.min(dtRaw, 0.05);
     step(g, input, dt);
     for (const s of g.sounds) play(s); g.sounds.length = 0;
-    updateAudio(g.v * 3.6, input.up, dt, g.phase === "run");
+    updateAudio(g.v * 3.6, input.up || g.boostTime > 0, dt, g.phase === "run");
     const h = height(g.s); const sl = slope(g.s);
-    const back = 5.2 + g.heat * 1.2; const up = 2.9 - Math.min(0, sl) * -4 * 0.25;
+    const back = 4.2 + g.heat * 0.7; const up = 2.35 + Math.min(0, sl) * 1.5;
     const want = new THREE.Vector3(g.x * 0.75, height(g.s - back) + g.y * 0.6 + up, -(g.s - back));
     if (g.phase === "start") { want.set(3 + Math.sin(g.time) * 2, h + 3, -g.s + 6); }
     pos.lerp(want, first.current ? 1 : 1 - Math.exp(-7 * dt));
+    // Track travel immediately: forward lag would leave the rider tiny at sprint speed.
+    pos.z = want.z;
+    pos.y += (want.y - pos.y) * (1 - Math.exp(-18 * dt));
     camera.position.copy(pos);
     if (g.shake > 0) camera.position.add(new THREE.Vector3((Math.random() - 0.5) * g.shake * 0.4, (Math.random() - 0.5) * g.shake * 0.4, 0));
     const ahead = g.s + 14;
     look.set(g.x * 0.9, height(ahead) + 1.0, -ahead);
     camera.lookAt(look);
     camera.rotateZ(g.lean * 0.35);
-    const fov = 62 + g.heat * 20;
+    const fov = 64 + g.heat * 18 + (g.boostTime > 0 ? 7 : 0);
     cam.fov += (fov - cam.fov) * (1 - Math.exp(-4 * dt)); cam.updateProjectionMatrix();
     if (first.current) { first.current = false; requestAnimationFrame(onReady); }
   });
   return null;
 }
 
+function AssetsReady({ onReady }: { onReady: () => void }) {
+  const frame = useRef(0);
+  useFrame(() => { frame.current++; if (frame.current === 3) onReady(); });
+  return null;
+}
+
 function SunFollow({ g }: { g: Game }) {
   const l = useRef<THREE.DirectionalLight>(null);
-  useFrame(() => { const h = height(g.s); l.current!.position.set(g.x + 20, h + 40, -g.s + 15); l.current!.target.position.set(g.x, h, -g.s - 10); l.current!.target.updateMatrixWorld(); });
-  return <directionalLight ref={l} intensity={2.4} color="#fff1d6" castShadow shadow-mapSize={[1024, 1024]} shadow-camera-left={-25} shadow-camera-right={25} shadow-camera-top={30} shadow-camera-bottom={-20} />;
+  useFrame(() => { const light = l.current; if (!light) return; const h = height(g.s); light.position.set(g.x - 30, h + 45, -g.s + 30); light.target.position.set(g.x, h, -g.s - 15); light.target.updateMatrixWorld(); });
+  return <directionalLight ref={l} intensity={3.2} color="#fff1d6" castShadow shadow-mapSize={[2048, 2048]} shadow-bias={-0.0002} shadow-normalBias={0.025} shadow-camera-left={-25} shadow-camera-right={25} shadow-camera-top={30} shadow-camera-bottom={-20} />;
 }
 
 export function GameScene({ g, onReady }: { g: Game; onReady: () => void }) {
   return (
-    <Canvas shadows dpr={[1, 1.75]} camera={{ fov: 62, near: 0.1, far: 400 }} gl={{ antialias: true }}>
-      <color attach="background" args={["#9fd3f0"]} />
-      <fog attach="fog" args={["#bfe0ee", 60, 220]} />
+    <Canvas shadows dpr={[1, 1.75]} camera={{ fov: 62, near: 0.1, far: 600 }} gl={{ antialias: true, toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 1.05 }}>
+      <color attach="background" args={["#b8d5e5"]} />
+      <fog attach="fog" args={["#d5e1e6", 100, 340]} />
       <hemisphereLight args={["#cfe9ff", "#6f8a4a", 0.9]} />
       <SunFollow g={g} />
       <Environment resolution={64}>
         <Lightformer intensity={2} position={[0, 5, 0]} scale={[10, 10, 1]} rotation-x={Math.PI / 2} />
         <Lightformer intensity={1} color="#ffd9a0" position={[-5, 1, -1]} rotation-y={Math.PI / 2} scale={[20, 1, 1]} />
       </Environment>
-      <Ground />
-      <Scenery />
+      <Suspense fallback={null}><Ground /><Scenery /><DetailedStreet g={g} /><AssetsReady onReady={onReady} /></Suspense>
       <Targets g={g} />
       <Obstacles g={g} />
       <Rider g={g} />
-      <Stepper g={g} onReady={onReady} />
+      <Stepper g={g} onReady={() => undefined} />
     </Canvas>
   );
 }

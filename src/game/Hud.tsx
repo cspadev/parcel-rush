@@ -1,7 +1,8 @@
 import { cn } from "@/lib/utils";
 import { useEffect, useReducer } from "react";
-import { Package, Gauge, Star, Volume2, VolumeX, MapPin, Check, Circle } from "lucide-react";
-import { type Game, ZONES, TRACK_LENGTH, nextTarget, SWEET, GREEN, YELLOW, START_PACKAGES } from "./sim";
+import { Package, Gauge, Star, Volume2, VolumeX, MapPin, Check, Circle, Zap } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { type Game, ZONES, TRACK_LENGTH, nextTarget, SWEET, GREEN, YELLOW, START_PACKAGES, BOOST_DURATION, slope } from "./sim";
 import { input } from "./input";
 import { isMuted, setMuted } from "./audio";
 import type { Input } from "./sim";
@@ -11,7 +12,7 @@ const TNAME = { mailbox: "Mailbox", porch: "Shop Porch", kiosk: "Zoo Kiosk" };
 
 function Speedo({ kmh, heat, combo }: { kmh: number; heat: number; combo: number }) {
   const r = 54, c = 2 * Math.PI * r, arc = 0.75;
-  const frac = Math.min(1, kmh / 90);
+  const frac = Math.min(1, kmh / 160);
   return (
     <div className={cn(panel, "relative grid size-28 place-items-center rounded-full sm:size-44")}>
       <svg viewBox="0 0 128 128" className="absolute inset-0 size-full -rotate-[225deg]">
@@ -43,7 +44,8 @@ export function Hud({ g }: { g: Game }) {
         <div className={`${panel} w-48 p-2 text-xs sm:w-60 sm:p-2.5 sm:text-sm`}>
           <div className="flex items-center gap-1.5 font-display text-base text-primary"><MapPin className="size-4" />DELIVER THE PACKAGE</div>
           <div className="font-bold">{t ? `${TNAME[t.kind]} · ${t.side < 0 ? "left (Q)" : "right (E)"} · ${Math.max(0, Math.round(dz))} m` : "Ride to the next drop"}</div>
-          <div className="mt-1 text-xs opacity-75">Zone {g.zone + 1}: {ZONES[g.zone]!.name}</div>
+          <div className="mt-1 text-xs opacity-75">Zone {g.zone + 1}: {(ZONES[g.zone] ?? ZONES[0]).name}</div>
+          {slope(g.s) < -0.3 && <div className="mt-1 font-bold text-heat">STEEP DESCENT · {Math.round(-slope(g.s) * 100)}% GRADE</div>}
           <ul className="mt-1.5 hidden space-y-0.5 text-xs sm:block">
             <li className="flex items-center gap-1.5">{kmh >= 40 ? <Check className="size-3 text-good" /> : <Circle className="size-3" />}Stay above 40 km/h</li>
             <li className="flex items-center gap-1.5">{g.damage < 50 ? <Check className="size-3 text-good" /> : <Circle className="size-3" />}Avoid major damage</li>
@@ -64,9 +66,9 @@ export function Hud({ g }: { g: Game }) {
             <span className="flex items-center gap-1"><Package className="size-4" />{g.packages}/{START_PACKAGES}</span>
             <span className="text-good">${g.tips}</span>
           </div>
-          <button className="pointer-events-auto rounded-md bg-hud/80 p-1.5 text-hud-foreground" onClick={() => { setMuted(!isMuted()); tick(); }} aria-label="Toggle sound">
+          <Button variant="ghost" size="icon" className="pointer-events-auto rounded-md bg-hud/80 text-hud-foreground" onClick={() => { setMuted(!isMuted()); tick(); }} aria-label="Toggle sound">
             {isMuted() ? <VolumeX className="size-4" /> : <Volume2 className="size-4" />}
-          </button>
+          </Button>
         </div>
       </div>
 
@@ -92,7 +94,13 @@ export function Hud({ g }: { g: Game }) {
         </div>
       )}
 
-      <div className="absolute bottom-2 left-2 sm:bottom-4 sm:left-4 pointer-coarse:bottom-44"><Speedo kmh={kmh} heat={g.heat} combo={g.combo} /></div>
+      <div className="absolute bottom-2 left-2 sm:bottom-4 sm:left-4 pointer-coarse:bottom-44">
+        <Speedo kmh={kmh} heat={g.heat} combo={g.combo} />
+        <div className={`${panel} mt-2 w-28 p-2 sm:w-44`}>
+          <div className="flex items-center justify-between gap-1 text-xs font-bold"><Zap className="size-3.5 text-primary" /><span>{g.boostTime > 0 ? "SPRINT!" : g.boostCooldown > 0 ? `${Math.ceil(g.boostCooldown)}s` : "SPRINT"}</span><span className="hidden text-primary sm:inline">SHIFT</span></div>
+          <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-muted/30"><div className="h-full bg-primary transition-[width]" style={{ width: `${g.boostTime > 0 ? g.boostTime / BOOST_DURATION * 100 : Math.max(0, 1 - g.boostCooldown / 8.4) * 100}%` }} /></div>
+        </div>
+      </div>
       <div className="absolute bottom-2 right-2 flex flex-col items-end gap-2 sm:bottom-4 sm:right-4 pointer-coarse:bottom-44">
         <div className={cn(panel, "relative size-20 rounded-full sm:size-28")}>
           <svg viewBox="0 0 100 100" className="size-full">
@@ -113,8 +121,8 @@ export function Hud({ g }: { g: Game }) {
 function TouchBtn({ k, label, className = "" }: { k: keyof Input; label: string; className?: string }) {
   const on = (v: boolean) => (e: React.PointerEvent) => { e.preventDefault(); input[k] = v; };
   return (
-    <button aria-label={label} onPointerDown={on(true)} onPointerUp={on(false)} onPointerLeave={on(false)} onPointerCancel={on(false)}
-      className={`grid size-16 touch-none place-items-center rounded-full border-2 border-hud-border bg-hud/70 font-display text-lg text-hud-foreground active:bg-primary active:text-primary-foreground ${className}`}>{label}</button>
+    <Button variant="ghost" aria-label={label} onPointerDown={on(true)} onPointerUp={on(false)} onPointerLeave={on(false)} onPointerCancel={on(false)}
+      className={`grid size-16 touch-none place-items-center rounded-full border-2 border-hud-border bg-hud/70 p-0 font-display text-lg text-hud-foreground active:bg-primary active:text-primary-foreground ${className}`}>{label}</Button>
   );
 }
 
@@ -127,7 +135,7 @@ export function TouchControls() {
       </div>
       <div className="grid grid-cols-2 gap-2">
         <TouchBtn k="tossL" label="Q" /><TouchBtn k="tossR" label="E" />
-        <TouchBtn k="hop" label="HOP" className="col-span-2 w-auto rounded-2xl" />
+        <TouchBtn k="hop" label="HOP" /><TouchBtn k="boost" label="⚡" />
       </div>
     </div>
   );

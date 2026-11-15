@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { grade, tipFor, newGame, step, toss, SWEET, START_PACKAGES } from "./sim";
+import { grade, tipFor, newGame, step, toss, SWEET, START_PACKAGES, slope, height, BOOST_DURATION } from "./sim";
 const idle = { left: false, right: false, up: false, down: false, hop: false, tossL: false, tossR: false };
 describe("delivery rules", () => {
   it("green zone is a bullseye", () => { expect(grade(SWEET)).toBe("perfect"); expect(grade(SWEET + 20)).toBe("miss"); });
@@ -18,5 +18,35 @@ describe("delivery rules", () => {
     const g = newGame(1); g.phase = "run"; g.obstacles = [];
     for (let i = 0; i < 25 * 60; i++) step(g, { ...idle, up: true }, 1 / 60);
     expect(g.topSpeed).toBeGreaterThan(60);
+  });
+  it("the downhill chute exceeds a 50 percent grade with a 210m drop", () => {
+    expect(slope(300)).toBeLessThan(-0.5);
+    expect(height(0) - height(600)).toBe(210);
+  });
+  it("the faster descent reaches 100 km/h without pedaling", () => {
+    const g = newGame(1); g.phase = "run"; g.obstacles = [];
+    for (let i = 0; i < 25 * 60; i++) step(g, idle, 1 / 60);
+    expect(g.topSpeed).toBeGreaterThan(100);
+  });
+  it("a short sprint adds power and ends even while Shift is held", () => {
+    const g = newGame(1), baseline = newGame(1);
+    for (const game of [g, baseline]) { game.phase = "run"; game.s = 700; game.obstacles = []; }
+    step(g, { ...idle, boost: true }, 0.05);
+    expect(g.boostTime).toBe(BOOST_DURATION);
+    step(baseline, idle, 0.05);
+    for (let i = 0; i < 60; i++) { step(g, { ...idle, boost: true }, 0.05); step(baseline, idle, 0.05); }
+    expect(g.v).toBeGreaterThan(baseline.v + 20);
+    expect(g.boostTime).toBe(0);
+    expect(g.boostCooldown).toBeGreaterThan(0);
+    for (let i = 0; i < 180; i++) step(g, { ...idle, boost: true }, 0.05);
+    expect(g.boostTime).toBe(0);
+    step(g, idle, 0.05); step(g, { ...idle, boost: true }, 0.05);
+    expect(g.boostTime).toBe(2.4);
+  });
+  it("braking cancels the standing sprint", () => {
+    const g = newGame(1); g.phase = "run"; g.obstacles = [];
+    step(g, { ...idle, boost: true }, 0.05);
+    step(g, { ...idle, down: true }, 0.05);
+    expect(g.boostTime).toBe(0);
   });
 });

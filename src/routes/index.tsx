@@ -5,6 +5,8 @@ import { Hud, TouchControls } from "@/game/Hud";
 import { newGame, START_PACKAGES, type Game } from "@/game/sim";
 import { bindKeyboard } from "@/game/input";
 import { initAudio } from "@/game/audio";
+import { Button } from "@/components/ui/button";
+import { installDebug } from "@/game/debug";
 
 export const Route = createFileRoute("/")({
   ssr: false,
@@ -32,6 +34,7 @@ function GamePage() {
   const phase = g.current.phase;
 
   useEffect(() => bindKeyboard(), []);
+  useEffect(() => installDebug(() => g.current), []);
   useEffect(() => { const id = setInterval(tick, 150); return () => clearInterval(id); }, []);
   const start = () => { initAudio(); if (g.current.phase !== "start") { g.current = newGame(); setRun((r) => r + 1); } g.current.phase = "run"; tick(); };
   useEffect(() => {
@@ -55,12 +58,12 @@ function GamePage() {
             <h1 className="mt-1 font-display text-5xl leading-none sm:text-6xl">RUSH HOUR <span className="text-primary">RIDER</span></h1>
             <p className="mt-3 text-sm opacity-90">Bomb down the boulevard, hop the plaza, outrun the geese and survive the zoo. Cut it close for a bigger risk multiplier — but every crash dents your cargo.</p>
             <div className="mt-4 grid grid-cols-2 gap-2 text-left text-sm">
-              {[["A / D  ◀ ▶", "Lean & weave"], ["W / S", "Pedal / brake"], ["Space", "Bunny hop"], ["Q / E", "Toss left / right"]].map(([k, v]) => (
+              {[["A / D  ◀ ▶", "Lean & weave"], ["W / S", "Pedal / brake"], ["Space", "Bunny hop"], ["Q / E", "Toss left / right"], ["Shift / ⚡", "Stand & sprint"]].map(([k, v]) => (
                 <div key={k} className="rounded-lg bg-muted/20 px-3 py-2"><span className="font-display text-primary">{k}</span><br />{v}</div>
               ))}
             </div>
             <p className="mt-3 text-xs opacity-80">Throw when the target ring glows <span className="font-bold text-good">green</span>. Toss mid-hop for an Airborne Stunt ×2.</p>
-            <button className={`${btn} mt-5`} onClick={start}>START RIDE</button>
+            <Button className={`${btn} mt-5 h-auto`} onClick={start}>START RIDE</Button>
             <p className="mt-2 text-xs opacity-60">Press Enter to start</p>
           </div>
         </div>
@@ -75,7 +78,7 @@ function GamePage() {
                 <div key={k} className="rounded-lg bg-muted/20 p-3"><div className="text-xs uppercase opacity-75">{k}</div><div className="font-display text-2xl">{v}</div></div>
               ))}
             </div>
-            <button className={`${btn} mt-5`} onClick={start}>RIDE AGAIN</button>
+            <Button className={`${btn} mt-5 h-auto`} onClick={start}>RIDE AGAIN</Button>
             <p className="mt-2 text-xs opacity-60">Press R to restart</p>
           </div>
         </div>

@@ -1,9 +1,9 @@
 import type { Input } from "./sim";
-export const input: Input = { left: false, right: false, up: false, down: false, hop: false, tossL: false, tossR: false };
+export const input: Input = { left: false, right: false, up: false, down: false, hop: false, tossL: false, tossR: false, boost: false };
 const map: Record<string, keyof Input> = {
   KeyA: "left", ArrowLeft: "left", KeyD: "right", ArrowRight: "right",
   KeyW: "up", ArrowUp: "up", KeyS: "down", ArrowDown: "down",
-  Space: "hop", KeyQ: "tossL", KeyE: "tossR",
+  Space: "hop", KeyQ: "tossL", KeyE: "tossR", ShiftLeft: "boost", ShiftRight: "boost",
 };
 export function bindKeyboard() {
   const set = (v: boolean) => (e: KeyboardEvent) => {

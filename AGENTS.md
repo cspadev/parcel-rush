@@ -31,3 +31,5 @@ use the editor.
 
 ## Game architecture
 - Game rules live in src/game/sim.ts (plain TS, no React/three); the 3D scene and HUD only read its state, so rules stay unit-testable in src/game/sim.test.ts.
+- Clone and normalize imported CC0 assets in src/game/Models.tsx; never mutate the cached GLTF scene, so repeated models and skins remain independent.
+- Development-only window.__game exposes state, set(Partial<Game>) and sim(seconds); use these plus data-scene-ready to check real riding states without waiting on software WebGL.

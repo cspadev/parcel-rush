@@ -179,3 +179,8 @@
 @keyframes speedspin { to { transform: rotate(3deg); } }
 .popup { animation: popup 1.6s ease-out forwards; text-shadow: 0 3px 0 oklch(0 0 0 / 60%); }
 @keyframes popup { 0% { transform: scale(0.4); opacity: 0; } 12% { transform: scale(1.15); opacity: 1; } 25% { transform: scale(1); } 80% { opacity: 1; } 100% { transform: translateY(-30px); opacity: 0; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .speed-lines { animation: none; }
+  .popup { animation: none; }
+}

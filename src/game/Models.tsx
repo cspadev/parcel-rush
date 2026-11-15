@@ -1,0 +1,139 @@
+import { useMemo, useRef } from "react";
+import { useGLTF } from "@react-three/drei";
+import { useFrame, useThree } from "@react-three/fiber";
+import * as THREE from "three";
+import { KTX2Loader } from "three-stdlib";
+import { clone } from "three/examples/jsm/utils/SkeletonUtils.js";
+import bicycle from "@/assets/models/road-bicycle.glb.asset.json";
+import cyclist from "@/assets/models/cyclist.glb.asset.json";
+import apartment from "@/assets/models/apartment-block.glb.asset.json";
+import aspen from "@/assets/models/aspen.glb.asset.json";
+import decoderJs from "@/assets/decoders/basis_transcoder.js.asset.json";
+import decoderWasm from "@/assets/decoders/basis_transcoder.wasm.asset.json";
+import { height, zoneAt, type Game } from "./sim";
+
+const decoders = new WeakMap<THREE.WebGLRenderer, KTX2Loader>();
+function useModel(url: string) {
+  const gl = useThree((s) => s.gl);
+  const decoder = useMemo(() => {
+    const existing = decoders.get(gl);
+    if (existing) return existing;
+    const manager = new THREE.LoadingManager();
+    manager.setURLModifier((path) => path.endsWith("basis_transcoder.js") ? decoderJs.url : path.endsWith("basis_transcoder.wasm") ? decoderWasm.url : path);
+    const decoder = new KTX2Loader(manager).setTranscoderPath("/basis/").detectSupport(gl);
+    decoders.set(gl, decoder);
+    return decoder;
+  }, [gl]);
+  return useGLTF(url, false, true, (loader) => { loader.setKTX2Loader(decoder); }).scene;
+}
+
+function copyModel(source: THREE.Object3D, targetHeight?: number) {
+  const model = clone(source);
+  model.traverse((o) => {
+    if (o instanceof THREE.Mesh) { o.castShadow = true; o.receiveShadow = true; }
+  });
+  if (targetHeight) {
+    const bounds = new THREE.Box3().setFromObject(model);
+    const size = bounds.getSize(new THREE.Vector3());
+    const center = bounds.getCenter(new THREE.Vector3());
+    const scale = targetHeight / Math.max(0.01, size.y);
+    const wrapper = new THREE.Group();
+    model.scale.multiplyScalar(scale);
+    model.position.set(-center.x * scale, -bounds.min.y * scale, -center.z * scale);
+    wrapper.add(model);
+    return wrapper;
+  }
+  return model;
+}
+
+const axis = new THREE.Vector3(0, 1, 0);
+function aim(bone: THREE.Object3D | undefined, destination: THREE.Vector3) {
+  if (!bone?.parent) return;
+  const start = bone.getWorldPosition(new THREE.Vector3());
+  const parentQ = bone.parent.getWorldQuaternion(new THREE.Quaternion()).invert();
+  const direction = destination.clone().sub(start).normalize().applyQuaternion(parentQ);
+  bone.quaternion.setFromUnitVectors(axis, direction);
+  bone.updateWorldMatrix(false, true);
+}
+
+export function DetailedCyclist({ g }: { g: Game }) {
+  const bikeSource = useModel(bicycle.url);
+  const riderSource = useModel(cyclist.url);
+  const bike = useMemo(() => copyModel(bikeSource), [bikeSource]);
+  const rider = useMemo(() => copyModel(riderSource), [riderSource]);
+  const standing = useRef(0);
+  const bag = useRef<THREE.Group>(null);
+  const cadence = useRef(0);
+  const bones = useMemo(() => {
+    const map: Record<string, THREE.Object3D> = {};
+    rider.traverse((o) => { if (o instanceof THREE.Bone) map[o.name] = o; });
+    return map;
+  }, [rider]);
+  useFrame((_, rawDt) => {
+    const dt = Math.min(rawDt, 0.05);
+    standing.current += ((g.boostTime > 0 ? 1 : 0) - standing.current) * (1 - Math.exp(-10 * dt));
+    cadence.current += dt * (g.boostTime > 0 ? 18 : Math.max(3, g.v * 0.5));
+    for (const name of ["wheel_F", "wheel_R"]) {
+      const wheel = bike.getObjectByName(name);
+      if (wheel) wheel.rotation.x += g.v * dt / 0.336;
+    }
+    const crank = bike.getObjectByName("cranks");
+    if (crank) crank.rotation.x = cadence.current;
+    const hips = bones["hips"];
+    if (!hips) return;
+    const rise = standing.current;
+    if (bag.current) {
+      bag.current.position.y = 1.27 + rise * 0.24;
+      bag.current.position.z = -0.34 + rise * 0.08;
+    }
+    hips.position.set(0, 0.88 + rise * 0.28, -0.17 + rise * 0.08);
+    hips.rotation.set(0.36 - rise * 0.16, 0, Math.sin(cadence.current) * rise * 0.065);
+    rider.updateMatrixWorld(true);
+    // Pose real skin joints toward pedal and handlebar positions in model space.
+    for (const [side, suffix] of [[-1, "R"], [1, "L"]] as const) {
+      const phase = cadence.current + (side < 0 ? Math.PI : 0);
+      const knee = rider.localToWorld(new THREE.Vector3(side * 0.12, 0.57 + Math.sin(phase) * 0.08 + rise * 0.13, 0.19 + Math.cos(phase) * 0.09));
+      const foot = rider.localToWorld(new THREE.Vector3(side * 0.12, 0.29 + Math.sin(phase) * 0.17, Math.cos(phase) * 0.17));
+      aim(bones[`thigh_${suffix}`], knee);
+      aim(bones[`calf_${suffix}`], foot);
+      const elbow = rider.localToWorld(new THREE.Vector3(side * 0.28, 1.05 + rise * 0.12, 0.28));
+      const hand = rider.localToWorld(new THREE.Vector3(side * 0.21, 0.91, 0.51));
+      aim(bones[`upperarm_${suffix}`], elbow);
+      aim(bones[`forearm_${suffix}`], hand);
+    }
+  });
+  return <group rotation-y={Math.PI}>
+    <primitive object={bike} />
+    <primitive object={rider} />
+    <group ref={bag} position={[0, 1.27, -0.34]} rotation-x={-0.22}>
+      <mesh castShadow><boxGeometry args={[0.53, 0.52, 0.35]} /><meshStandardMaterial color="goldenrod" roughness={0.9} /></mesh>
+      <mesh position={[0, 0, -0.18]}><boxGeometry args={[0.46, 0.4, 0.015]} /><meshStandardMaterial color="darkgoldenrod" roughness={0.85} /></mesh>
+      {[-0.22, 0.22].map((x) => <mesh key={x} position={[x, 0, -0.19]}><boxGeometry args={[0.035, 0.51, 0.025]} /><meshStandardMaterial color="black" roughness={0.85} /></mesh>)}
+    </group>
+  </group>;
+}
+
+function StreetModel({ source, index, g, tree }: { source: THREE.Object3D; index: number; g: Game; tree: boolean }) {
+  const model = useMemo(() => copyModel(source, tree ? 8 + index % 3 : 13 + index % 4), [source, tree, index]);
+  const root = useRef<THREE.Group>(null);
+  useFrame(() => {
+    if (!root.current) return;
+    const side = index % 2 ? -1 : 1;
+    const spacing = tree ? 22 : 32;
+    const s = (Math.floor(g.s / spacing) - 1 + Math.floor(index / 2)) * spacing;
+    const zone = zoneAt(s);
+    root.current.visible = tree || zone === 0 || zone === 1 || zone === 4;
+    root.current.position.set(side * (tree ? 10.5 : 19), height(s), -s);
+    root.current.rotation.y = tree ? index * 1.73 : side * Math.PI / 2;
+  });
+  return <group ref={root}><primitive object={model} /></group>;
+}
+
+export function DetailedStreet({ g }: { g: Game }) {
+  const building = useModel(apartment.url);
+  const tree = useModel(aspen.url);
+  return <>
+    {Array.from({ length: 12 }, (_, i) => <StreetModel key={`b${i}`} source={building} index={i} g={g} tree={false} />)}
+    {Array.from({ length: 20 }, (_, i) => <StreetModel key={`t${i}`} source={tree} index={i} g={g} tree />)}
+  </>;
+}
