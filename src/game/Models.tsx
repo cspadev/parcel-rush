@@ -68,6 +68,27 @@ function aim(bone: THREE.Object3D | undefined, destination: THREE.Vector3) {
   bone.updateWorldMatrix(false, true);
 }
 
+function pedalLeg(thigh: THREE.Object3D | undefined, calf: THREE.Object3D | undefined, foot: THREE.Object3D | undefined, pedal: THREE.Vector3) {
+  if (!thigh || !calf || !foot?.parent) return;
+  const hip = thigh.getWorldPosition(new THREE.Vector3());
+  const upper = calf.position.length(), lower = foot.position.length();
+  const delta = pedal.clone().sub(hip);
+  const distance = Math.max(0.01, Math.min(delta.length(), upper + lower - 0.001));
+  const direction = delta.normalize();
+  const forward = thigh.parent?.localToWorld(new THREE.Vector3(0, 0, 1)).sub(thigh.parent.getWorldPosition(new THREE.Vector3())) ?? new THREE.Vector3(0, 0, 1);
+  const bend = forward.addScaledVector(direction, -forward.dot(direction)).normalize();
+  const along = (upper * upper - lower * lower + distance * distance) / (2 * distance);
+  const knee = hip.clone().addScaledVector(direction, along).addScaledVector(bend, Math.sqrt(Math.max(0, upper * upper - along * along)));
+  aim(thigh, knee);
+  aim(calf, pedal);
+  // The shoe's toe bone runs along local +Y; keep it level, pointing bike-forward (+Z).
+  const rider = thigh.parent?.parent;
+  const facing = rider?.getWorldQuaternion(new THREE.Quaternion()) ?? new THREE.Quaternion();
+  facing.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI / 2));
+  foot.quaternion.copy(foot.parent.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(facing));
+  foot.updateWorldMatrix(false, true);
+}
+
 export function DetailedCyclist({ g }: { g: Game }) {
   const bikeSource = useModel(bicycle.url);
   const riderSource = useModel(cyclist.url);
@@ -91,6 +112,11 @@ export function DetailedCyclist({ g }: { g: Game }) {
     }
     const crank = bike.getObjectByName("cranks");
     if (crank) crank.rotation.x = cadence.current;
+    for (const suffix of ["L", "R"]) {
+      const pedal = bike.getObjectByName(`pedal_${suffix}`);
+      if (pedal) pedal.rotation.x = -cadence.current;
+    }
+    bike.updateMatrixWorld(true);
     const hips = bones["hips"];
     if (!hips) return;
     const rise = standing.current;
@@ -103,11 +129,11 @@ export function DetailedCyclist({ g }: { g: Game }) {
     rider.updateMatrixWorld(true);
     // Pose real skin joints toward pedal and handlebar positions in model space.
     for (const [side, suffix] of [[-1, "R"], [1, "L"]] as const) {
-      const phase = cadence.current + (side < 0 ? Math.PI : 0);
-      const knee = rider.localToWorld(new THREE.Vector3(side * 0.12, 0.57 + Math.sin(phase) * 0.08 + rise * 0.13, 0.19 + Math.cos(phase) * 0.09));
-      const foot = rider.localToWorld(new THREE.Vector3(side * 0.12, 0.29 + Math.sin(phase) * 0.17, Math.cos(phase) * 0.17));
-      aim(bones[`thigh_${suffix}`], knee);
-      aim(bones[`calf_${suffix}`], foot);
+      const pedal = bike.getObjectByName(`pedal_${suffix}`);
+      if (pedal) {
+        const contact = pedal.localToWorld(new THREE.Vector3(side * 0.035, 0.075, -0.075));
+        pedalLeg(bones[`thigh_${suffix}`], bones[`calf_${suffix}`], bones[`foot_${suffix}`], contact);
+      }
       const elbow = rider.localToWorld(new THREE.Vector3(side * 0.28, 1.05 + rise * 0.12, 0.28));
       const hand = rider.localToWorld(new THREE.Vector3(side * 0.21, 0.91, 0.51));
       aim(bones[`upperarm_${suffix}`], elbow);
@@ -150,7 +176,7 @@ export function DetailedStreet({ g }: { g: Game }) {
   </>;
 }
 
-const obstacleAssets: Record<Exclude<ObKind, "curb">, { url: string; height: number }> = {
+const obstacleAssets: Record<Exclude<ObKind, "curb" | "stream" | "gravel">, { url: string; height: number }> = {
   car: { url: sedan.url, height: 1.24 },
   pedestrian: { url: walker.url, height: 1.8 },
   goose: { url: goose.url, height: 0.92 },
@@ -165,7 +191,7 @@ const obstacleAssets: Record<Exclude<ObKind, "curb">, { url: string; height: num
 };
 
 function ImportedObstacle({ o, g }: { o: Obstacle; g: Game }) {
-  const spec = obstacleAssets[o.kind === "curb" ? "bench" : o.kind];
+  const spec = obstacleAssets[o.kind === "curb" || o.kind === "stream" || o.kind === "gravel" ? "bench" : o.kind];
   const asset = useModelAsset(spec.url);
   const model = useMemo(() => copyModel(asset.scene, spec.height), [asset.scene, spec.height]);
   const fruitModels = useMemo(() => o.kind === "fruit" ? Array.from({ length: 7 }, () => model.clone(true)) : [], [model, o.kind]);
@@ -188,12 +214,40 @@ function ObstacleInstance({ o, g }: { o: Obstacle; g: Game }) {
     if (!r) return;
     const ahead = o.s - g.s;
     r.visible = ahead < 180 && ahead > -20;
+    const surface = o.kind === "stream" || o.kind === "gravel";
     const facing = o.kind === "car" ? (o.vx ? Math.sign(o.vx) * Math.PI / 2 : 0) : o.vx ? Math.sign(o.vx) * Math.PI / 2 : Math.PI;
-    r.position.set(o.x, height(o.s) + (o.hit ? 0.6 : 0), -o.s);
-    r.rotation.set(o.kind === "car" && !o.vx ? Math.atan(slope(o.s)) : 0, facing, o.hit ? Math.min(1.6, g.time % 3) : 0);
+    r.position.set(o.x, height(o.s) + (o.hit && !surface ? 0.6 : 0), -o.s);
+    r.rotation.set(o.kind === "car" && !o.vx ? Math.atan(slope(o.s)) : 0, surface ? 0 : facing, o.hit && !surface ? Math.min(1.6, g.time % 3) : 0);
   });
   return <group ref={root}>
-    {o.kind === "curb" ? <mesh position={[0, 0.15, 0]} castShadow receiveShadow><boxGeometry args={[4.5, 0.3, 0.6]} /><meshStandardMaterial color="silver" roughness={0.95} /></mesh> : <ImportedObstacle o={o} g={g} />}
+    {o.kind === "stream" || o.kind === "gravel" ? <SurfaceHazard o={o} g={g} /> : o.kind === "curb" ? <mesh position={[0, 0.15, 0]} castShadow receiveShadow><boxGeometry args={[4.5, 0.3, 0.6]} /><meshStandardMaterial color="silver" roughness={0.95} /></mesh> : <ImportedObstacle o={o} g={g} />}
+  </group>;
+}
+
+function SurfaceHazard({ o, g }: { o: Obstacle; g: Game }) {
+  const water = useRef<THREE.Mesh>(null);
+  const texture = useMemo(() => {
+    const canvas = document.createElement("canvas"); canvas.width = canvas.height = 128;
+    const ctx = canvas.getContext("2d");
+    if (ctx) {
+      ctx.fillStyle = o.kind === "stream" ? "#368d99" : "#797d77"; ctx.fillRect(0, 0, 128, 128);
+      for (let i = 0; i < 450; i++) {
+        ctx.fillStyle = o.kind === "stream" ? "rgba(223,250,249,0.38)" : i % 2 ? "#bbbcb4" : "#4f554f";
+        const x = (Math.sin(i * 17 + o.id) + 1) * 64, y = (Math.cos(i * 31) + 1) * 64;
+        ctx.fillRect(x, y, o.kind === "stream" ? 16 : 3, 2);
+      }
+    }
+    const t = new THREE.CanvasTexture(canvas); t.colorSpace = THREE.SRGBColorSpace;
+    t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(o.kind === "stream" ? 4 : 2, 2); return t;
+  }, [o.id, o.kind]);
+  useEffect(() => () => texture.dispose(), [texture]);
+  useFrame(() => { if (o.kind === "stream") texture.offset.x = g.time * 0.12; });
+  return <group rotation-x={Math.atan(slope(o.s))}>
+    <mesh ref={water} position={[0, 0.025, 0]} rotation-x={-Math.PI / 2} receiveShadow>
+      <planeGeometry args={[o.w, o.d]} />
+      <meshStandardMaterial map={texture} roughness={o.kind === "stream" ? 0.15 : 0.95} metalness={o.kind === "stream" ? 0.25 : 0} polygonOffset polygonOffsetFactor={-3} />
+    </mesh>
+    {o.kind === "stream" && [-1, 1].map((side) => <mesh key={side} position={[side * 5.8, 0.08, 0]} castShadow><sphereGeometry args={[0.25, 8, 6]} /><meshStandardMaterial color="gray" roughness={0.95} /></mesh>)}
   </group>;
 }
 

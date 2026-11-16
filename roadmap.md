@@ -9,3 +9,9 @@
 - [x] Add earlier delivery guidance and visible destination markers.
 - [x] Raise high-speed jumps and allow clearing cars at full speed.
 - [x] Verify desktop/mobile rendering and marker visibility, successful phone delivery, and jump rules; real-device smoothness remains unverified.
+
+# Speed-scaled hops and fresh hazards
+- [x] Reduce ordinary hops and reserve car-clearing height for high speed.
+- [x] Recharge sprint once per successfully jumped obstacle.
+- [x] Add shallow stream crossings and loose gravel patches.
+- [x] Correct pedal contact and foot orientation; verify rules and a live stream jump with zero damage and sprint restored. Phone screenshot check timed out; real-device feel remains unverified.

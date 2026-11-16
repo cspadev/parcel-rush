@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { grade, tipFor, newGame, step, toss, SWEET, START_PACKAGES, slope, height, BOOST_DURATION } from "./sim";
+import { grade, tipFor, newGame, step, toss, SWEET, START_PACKAGES, slope, height, BOOST_DURATION, jumpVelocity, generate } from "./sim";
 const idle = { left: false, right: false, up: false, down: false, hop: false, tossL: false, tossR: false };
 describe("delivery rules", () => {
   it("green zone is a bullseye", () => { expect(grade(SWEET)).toBe("perfect"); expect(grade(SWEET + 20)).toBe("miss"); });
@@ -65,5 +65,53 @@ describe("delivery rules", () => {
     g.obstacles = [{ id: 1, kind: "car", s: 0.5, x: g.x, vs: 0, vx: 0, w: 2, d: 4.2, hopable: false, hit: false, passed: false }];
     step(g, idle, 0.016);
     expect(g.damage).toBe(28);
+  });
+  it("ordinary hops peak below half a metre and only high speed clears car height", () => {
+    expect(jumpVelocity(20 / 3.6)).toBe(3.8);
+    expect(jumpVelocity(45 / 3.6)).toBe(3.8);
+    expect(jumpVelocity(60 / 3.6)).toBeCloseTo(5.686, 2);
+    expect(jumpVelocity(80 / 3.6)).toBe(8.2);
+    expect(jumpVelocity(120 / 3.6)).toBe(8.2);
+    expect(jumpVelocity(20 / 3.6) ** 2 / (2 * 9.8 * 1.6)).toBeLessThan(0.5);
+    expect(jumpVelocity(60 / 3.6) ** 2 / (2 * 9.8 * 1.6)).toBeLessThan(1.65);
+    expect(jumpVelocity(80 / 3.6) ** 2 / (2 * 9.8 * 1.6)).toBeGreaterThan(1.65);
+  });
+  for (const kind of ["curb", "car", "stream", "gravel"] as const) {
+    it(`clearing a ${kind} fully recharges sprint once, after its rear edge`, () => {
+      const g = newGame(1); g.phase = "run"; g.s = 700; g.v = 12; g.y = 2; g.vy = 0; g.boostCooldown = 5;
+      g.obstacles = [{ id: 1, kind, s: 701, x: g.x, vs: 0, vx: 0, w: 3, d: 2, hopable: kind !== "car", hit: false, passed: false }];
+      step(g, idle, 0.016);
+      expect(g.obstacles[0]?.jumped).toBe(true);
+      expect(g.boostCooldown).toBeGreaterThan(4);
+      g.s = 703;
+      step(g, idle, 0.016);
+      expect(g.damage).toBe(0); expect(g.boostCooldown).toBe(0); expect(g.riskScore).toBe(25);
+      g.boostCooldown = 4; step(g, idle, 0.016);
+      expect(g.boostCooldown).toBeGreaterThan(3); expect(g.riskScore).toBe(25);
+    });
+  }
+  it("dodging or hitting an obstacle does not recharge sprint", () => {
+    for (const x of [0, 3]) {
+      const g = newGame(1); g.phase = "run"; g.s = 700; g.v = 12; g.boostCooldown = 5;
+      g.obstacles = [{ id: 1, kind: "curb", s: 701, x, vs: 0, vx: 0, w: 1, d: 1, hopable: true, hit: false, passed: false }];
+      step(g, idle, 0.016); g.s = 703; step(g, idle, 0.016);
+      expect(g.boostCooldown).toBeGreaterThan(4); expect(g.riskScore).toBe(0);
+    }
+  });
+  it("the route contains three jumpable park streams and five gravel patches", () => {
+    const { obstacles } = generate(1);
+    const streams = obstacles.filter((o) => o.kind === "stream");
+    expect(streams.map((o) => o.s)).toEqual([1340, 1570, 1730]);
+    expect(streams.every((o) => o.hopable && o.w === 12.4 && o.d === 2.4)).toBe(true);
+    expect(obstacles.filter((o) => o.kind === "gravel")).toHaveLength(5);
+  });
+  it("a normal-speed hop can clear a shallow stream end to end", () => {
+    const g = newGame(1); g.phase = "run"; g.s = 1337; g.v = 12; g.x = 0; g.boostCooldown = 4;
+    g.obstacles = [{ id: 1, kind: "stream", s: 1340, x: 0, vs: 0, vx: 0, w: 12.4, d: 2.4, hopable: true, hit: false, passed: false }];
+    step(g, idle, 1 / 60);
+    step(g, { ...idle, hop: true }, 1 / 60);
+    for (let i = 0; i < 35; i++) step(g, idle, 1 / 60);
+    expect(g.obstacles[0]?.passed).toBe(true);
+    expect(g.damage).toBe(0); expect(g.boostCooldown).toBe(0);
   });
 });

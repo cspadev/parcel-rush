@@ -15,9 +15,14 @@ export const BRAKE = 11;
 export const DRAG = 0.0018; // per v²
 export const ROLL = 0.35;
 export const GRAVITY = 9.8;
-export const HOP_V = 5.6;
-export const FAST_HOP_V = 10;
-export const FAST_HOP_SPEED = 60 / 3.6;
+export const HOP_V = 3.8;
+export const FAST_HOP_V = 8.2;
+export const HOP_RAMP_SPEED = 45 / 3.6;
+export const FAST_HOP_SPEED = 80 / 3.6;
+export function jumpVelocity(speed: number) {
+  const t = Math.max(0, Math.min(1, (speed - HOP_RAMP_SPEED) / (FAST_HOP_SPEED - HOP_RAMP_SPEED)));
+  return HOP_V + (FAST_HOP_V - HOP_V) * t;
+}
 export const CAR_CLEARANCE = 1.65;
 export const STEER = 0.32; // lateral speed per m/s forward
 export const MAX_RISK = 5;
@@ -29,11 +34,12 @@ export const BOOST_ACCEL = 14;
 
 export type ObKind =
   | "car" | "pedestrian" | "mower" | "goose" | "flamingo" | "cart"
-  | "banana" | "bench" | "curb" | "fruit" | "sprinkler" | "dog";
+  | "banana" | "bench" | "curb" | "fruit" | "sprinkler" | "dog" | "stream" | "gravel";
 
 export interface Obstacle {
   id: number; kind: ObKind; s: number; x: number; vs: number; vx: number;
   w: number; d: number; hopable: boolean; hit: boolean; passed: boolean;
+  jumped?: boolean;
 }
 export interface Target {
   id: number; s: number; side: -1 | 1; kind: "mailbox" | "porch" | "kiosk";
@@ -81,6 +87,7 @@ const DIMS: Record<ObKind, [number, number, boolean]> = {
   goose: [0.8, 0.9, false], flamingo: [0.8, 0.8, false], cart: [1.8, 1.4, false],
   banana: [0.6, 0.6, true], bench: [2.2, 0.8, true], curb: [4.5, 0.6, true],
   fruit: [1.4, 0.8, true], sprinkler: [0.6, 0.6, true], dog: [0.8, 1.0, false],
+  stream: [12.4, 2.4, true], gravel: [2.8, 2.2, true],
 };
 
 export function generate(seed: number) {
@@ -116,6 +123,9 @@ export function generate(seed: number) {
       add(k, s, x, 0, k === "cart" ? 2 : k === "pedestrian" ? 1.3 : k === "dog" ? 3 : 0);
     }
   }
+  for (const s of [1340, 1570, 1730]) add("stream", s, 0);
+  for (const s of [260, 770, 1470, 2090, 2650]) add("gravel", s, r() < 0.5 ? -2.4 : 2.4);
+  obstacles.sort((a, b) => a.s - b.s);
   const targets: Target[] = [];
   const kinds = ["mailbox", "porch", "porch", "kiosk", "porch"] as const;
   for (let i = 0; i < START_PACKAGES; i++) {
@@ -225,7 +235,7 @@ export function step(g: Game, inp: Input, dtRaw: number) {
   if (Math.abs(g.x) > ROAD_HALF) { g.x = Math.sign(g.x) * ROAD_HALF; g.vx = 0; }
   g.lean += (-steer * Math.min(0.5, 0.15 + g.v * 0.015) - g.lean) * (1 - Math.exp(-6 * dt));
   // hop
-  if (inp.hop && !prevIn.hop && g.y <= 0) { g.vy = g.v >= FAST_HOP_SPEED ? FAST_HOP_V : HOP_V; g.sounds.push("hop"); }
+  if (inp.hop && !prevIn.hop && g.y <= 0) { g.vy = jumpVelocity(g.v); g.sounds.push("hop"); }
   if (g.y > 0 || g.vy > 0) {
     g.vy -= GRAVITY * 1.6 * dt; g.y += g.vy * dt;
     if (g.y <= 0) { g.y = 0; g.vy = 0; g.sounds.push("land"); }
@@ -250,9 +260,9 @@ export function step(g: Game, inp: Input, dtRaw: number) {
     if (o.kind !== "car" && Math.abs(o.x) > ROAD_HALF) { o.x = Math.sign(o.x) * ROAD_HALF; o.vx = -o.vx; }
     if (o.hit) continue;
     const dz = Math.abs(o.s - g.s); const dx = Math.abs(o.x - g.x);
+    const clearance = o.kind === "car" ? CAR_CLEARANCE : o.kind === "stream" ? 0.12 : o.kind === "gravel" ? 0.08 : o.hopable ? 0.45 : o.kind === "pedestrian" ? 1.85 : o.kind === "flamingo" ? 1.7 : 1.1;
     if (dz < o.d / 2 + 0.6 && dx < o.w / 2 + 0.35) {
-      if (o.kind === "car" && g.y > CAR_CLEARANCE) continue;
-      if (o.hopable && g.y > 0.45) continue;
+      if (g.y > clearance) { o.jumped = true; continue; }
       o.hit = true;
       const dmg = o.kind === "car" ? 28 : o.hopable ? 10 : 16;
       g.damage = Math.min(100, g.damage + dmg);
@@ -261,15 +271,18 @@ export function step(g: Game, inp: Input, dtRaw: number) {
       g.sounds.push("crash");
       pop(g, `WIPEOUT! -${dmg}% cargo`, "bad");
       if (g.damage >= 100) { g.phase = "over"; return; }
-    } else if (!o.passed && o.s < g.s - 1) {
+    } else if (!o.passed && o.s < g.s - o.d / 2 - 0.6) {
       o.passed = true;
-      if (dx < o.w / 2 + 1.6 && !o.hopable && g.v > 6) {
+      if (o.jumped) {
+        g.boostCooldown = 0;
+        g.riskScore += 25;
+        g.sounds.push("chime");
+        pop(g, "CLEAN JUMP · SPRINT RECHARGED", "great");
+      } else if (dx < o.w / 2 + 1.6 && !o.hopable && g.v > 6) {
         g.risk = Math.min(MAX_RISK, +(g.risk + 0.25).toFixed(2));
         g.nearMisses++; g.riskScore += Math.round(50 * g.risk);
         g.sounds.push("nearmiss");
         pop(g, `NEAR MISS! x${g.risk.toFixed(2)}`, "good");
-      } else if (o.hopable && dx < o.w / 2 + 0.35 && g.y > 0.45) {
-        g.riskScore += 25; pop(g, "CLEAN HOP", "good");
       }
     }
   }

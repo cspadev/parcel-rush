@@ -35,3 +35,5 @@ use the editor.
 - Development-only window.__game exposes state, set(Partial<Game>) and sim(seconds); use these plus data-scene-ready to check real riding states without waiting on software WebGL.
 - Presentation-only road placement and advance destination lookup live in src/game/presentation.ts; delivery scoring stays in sim.ts so visual guidance cannot change timing rules.
 - Mount detailed obstacle clones only near the rider, with separate Suspense boundaries, to bound active models and avoid hiding neighboring obstacles while loading.
+- Solve rider legs against the cloned bicycle's actual pedal transforms and explicitly level foot bones; imported rest-pose foot rotations must not follow calf bend.
+- Surface hazards share obstacle dimensions and height/slope sampling with collision rules; a jump recharge is awarded only after a cleared obstacle's rear edge and at most once per obstacle.
