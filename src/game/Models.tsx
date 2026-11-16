@@ -1,4 +1,4 @@
-import { useMemo, useRef } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useGLTF } from "@react-three/drei";
 import { useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
@@ -10,10 +10,21 @@ import apartment from "@/assets/models/apartment-block.glb.asset.json";
 import aspen from "@/assets/models/aspen.glb.asset.json";
 import decoderJs from "@/assets/decoders/basis_transcoder.js.asset.json";
 import decoderWasm from "@/assets/decoders/basis_transcoder.wasm.asset.json";
-import { height, zoneAt, type Game } from "./sim";
+import { height, slope, zoneAt, type Game, type Obstacle, type ObKind } from "./sim";
+import sedan from "@/assets/models/family-sedan.glb.asset.json";
+import walker from "@/assets/models/casual-walker.glb.asset.json";
+import goose from "@/assets/models/goose.glb.asset.json";
+import flamingo from "@/assets/models/flamingo.glb.asset.json";
+import dog from "@/assets/models/dog.glb.asset.json";
+import cart from "@/assets/models/street-food-stall-cart.glb.asset.json";
+import bench from "@/assets/models/park-bench.glb.asset.json";
+import banana from "@/assets/models/banana.glb.asset.json";
+import mower from "@/assets/models/mower.glb.asset.json";
+import sprinkler from "@/assets/models/sprinkler.glb.asset.json";
+import apple from "@/assets/models/red-apple.glb.asset.json";
 
 const decoders = new WeakMap<THREE.WebGLRenderer, KTX2Loader>();
-function useModel(url: string) {
+function useModelAsset(url: string) {
   const gl = useThree((s) => s.gl);
   const decoder = useMemo(() => {
     const existing = decoders.get(gl);
@@ -24,8 +35,9 @@ function useModel(url: string) {
     decoders.set(gl, decoder);
     return decoder;
   }, [gl]);
-  return useGLTF(url, false, true, (loader) => { loader.setKTX2Loader(decoder); }).scene;
+  return useGLTF(url, false, true, (loader) => { loader.setKTX2Loader(decoder); });
 }
+function useModel(url: string) { return useModelAsset(url).scene; }
 
 function copyModel(source: THREE.Object3D, targetHeight?: number) {
   const model = clone(source);
@@ -136,4 +148,57 @@ export function DetailedStreet({ g }: { g: Game }) {
     {Array.from({ length: 12 }, (_, i) => <StreetModel key={`b${i}`} source={building} index={i} g={g} tree={false} />)}
     {Array.from({ length: 20 }, (_, i) => <StreetModel key={`t${i}`} source={tree} index={i} g={g} tree />)}
   </>;
+}
+
+const obstacleAssets: Record<Exclude<ObKind, "curb">, { url: string; height: number }> = {
+  car: { url: sedan.url, height: 1.24 },
+  pedestrian: { url: walker.url, height: 1.8 },
+  goose: { url: goose.url, height: 0.92 },
+  flamingo: { url: flamingo.url, height: 1.65 },
+  dog: { url: dog.url, height: 0.75 },
+  cart: { url: cart.url, height: 1.35 },
+  bench: { url: bench.url, height: 0.85 },
+  banana: { url: banana.url, height: 0.08 },
+  mower: { url: mower.url, height: 1.0 },
+  sprinkler: { url: sprinkler.url, height: 0.35 },
+  fruit: { url: apple.url, height: 0.26 },
+};
+
+function ImportedObstacle({ o, g }: { o: Obstacle; g: Game }) {
+  const spec = obstacleAssets[o.kind === "curb" ? "bench" : o.kind];
+  const asset = useModelAsset(spec.url);
+  const model = useMemo(() => copyModel(asset.scene, spec.height), [asset.scene, spec.height]);
+  const fruitModels = useMemo(() => o.kind === "fruit" ? Array.from({ length: 7 }, () => model.clone(true)) : [], [model, o.kind]);
+  const mixer = useMemo(() => {
+    const m = new THREE.AnimationMixer(model);
+    const clip = asset.animations.find((a) => a.name === "walk") ?? asset.animations[0];
+    if (clip) m.clipAction(clip).play();
+    return m;
+  }, [model, asset.animations]);
+  useEffect(() => () => { mixer.stopAllAction(); mixer.uncacheRoot(model); }, [mixer, model]);
+  useFrame(() => { mixer.setTime(g.time); });
+  if (o.kind === "fruit") return <>{fruitModels.map((fruit, i) => <primitive key={i} object={fruit} position={[(Math.sin(o.id + i * 7) * 0.5), 0, Math.cos(o.id + i * 11) * 0.25]} />)}</>;
+  return <primitive object={model} />;
+}
+
+function ObstacleInstance({ o, g }: { o: Obstacle; g: Game }) {
+  const root = useRef<THREE.Group>(null);
+  useFrame(() => {
+    const r = root.current;
+    if (!r) return;
+    const ahead = o.s - g.s;
+    r.visible = ahead < 180 && ahead > -20;
+    const facing = o.kind === "car" ? (o.vx ? Math.sign(o.vx) * Math.PI / 2 : 0) : o.vx ? Math.sign(o.vx) * Math.PI / 2 : Math.PI;
+    r.position.set(o.x, height(o.s) + (o.hit ? 0.6 : 0), -o.s);
+    r.rotation.set(o.kind === "car" && !o.vx ? Math.atan(slope(o.s)) : 0, facing, o.hit ? Math.min(1.6, g.time % 3) : 0);
+  });
+  return <group ref={root}>
+    {o.kind === "curb" ? <mesh position={[0, 0.15, 0]} castShadow receiveShadow><boxGeometry args={[4.5, 0.3, 0.6]} /><meshStandardMaterial color="silver" roughness={0.95} /></mesh> : <ImportedObstacle o={o} g={g} />}
+  </group>;
+}
+
+export function DetailedObstacles({ g }: { g: Game }) {
+  const [, refresh] = useState(0);
+  useEffect(() => { const id = setInterval(() => refresh((n) => n + 1), 200); return () => clearInterval(id); }, []);
+  return <>{g.obstacles.filter((o) => o.s - g.s < 210 && o.s - g.s > -30).map((o) => <Suspense key={o.id} fallback={null}><ObstacleInstance o={o} g={g} /></Suspense>)}</>;
 }

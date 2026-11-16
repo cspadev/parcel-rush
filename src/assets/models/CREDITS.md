@@ -5,3 +5,9 @@
 - Aspen: https://tevy.dev/models/aspen.json — CC0-1.0, LOD1.
 - Asphalt 02 maps: https://polyhaven.com/a/asphalt_02 — CC0, https://polyhaven.com/license.
 - Stone facade texture: generated for this game.
+- Family Sedan, Casual Walker, Street Food Stall Cart, Park Bench, Banana, Red Apple: https://tevy.dev/models.json — CC0-1.0, LOD1; original model metadata includes source dimensions and license.
+- Goose: https://3dassets.dev/assets/farm-and-working-animals-hd-goose-b4b783d5 — CC0 1.0 Universal.
+- Greater Flamingo: https://3dassets.dev/assets/birds-and-flying-creatures-greater-flamingo-91c88aa7 — CC0 1.0 Universal.
+- German Shepherd: https://3dassets.dev/assets/pets-and-companions-hd-german-shepherd-1cf70c67 — CC0 1.0 Universal.
+- Petrol Push Mower: https://3dassets.dev/assets/lawn-mowing-simulator-kit-basic-petrol-push-mower-3126b653 — CC0 1.0 Universal; stylized equipment asset.
+- Lawn Sprinkler: https://3dassets.dev/assets/lawn-mowing-simulator-kit-lawn-sprinkler-b1997f0e — CC0 1.0 Universal; stylized equipment asset.

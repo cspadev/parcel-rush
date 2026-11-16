@@ -1,15 +1,17 @@
 import { useMemo, useRef, useEffect, Suspense } from "react";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
-import { Environment, Lightformer, useTexture } from "@react-three/drei";
+import { Environment, Html, Lightformer, useTexture } from "@react-three/drei";
 import * as THREE from "three";
 import { height, slope, step, TRACK_LENGTH, TARGET_X, SWEET, GREEN, YELLOW, zoneAt, type Game, type Obstacle, type Target } from "./sim";
 import { input } from "./input";
-import { DetailedCyclist, DetailedStreet } from "./Models";
+import { DetailedCyclist, DetailedStreet, DetailedObstacles } from "./Models";
 import facade from "@/assets/stone-facade.jpg";
 import asphalt from "@/assets/textures/asphalt-Diffuse.jpg.asset.json";
 import asphaltNormal from "@/assets/textures/asphalt-nor_gl.jpg.asset.json";
 import asphaltRough from "@/assets/textures/asphalt-Rough.jpg.asset.json";
 import { play, updateAudio } from "./audio";
+import { roadSurfaceHeight, upcomingDelivery } from "./presentation";
+import { useState } from "react";
 
 const ZONE_COL = [
   { road: "#5b5f66", side: "#b9b2a6", grass: "#6f9a4a" },
@@ -75,17 +77,58 @@ function Ground() {
   </mesh>;
 }
 
+function RoadPaint() {
+  const geometry = useMemo(() => {
+    const vertices: number[] = [];
+    for (let s = 0; s < TRACK_LENGTH; s += 18) {
+      if (zoneAt(s) !== 0 && zoneAt(s) !== 4) continue;
+      for (let d = s; d < s + 3; d += 0.5) {
+        const a = roadSurfaceHeight(d) + 0.006;
+        const b = roadSurfaceHeight(d + 0.5) + 0.006;
+        vertices.push(-0.09, a, -d, 0.09, a, -d, -0.09, b, -(d + 0.5),
+          0.09, a, -d, 0.09, b, -(d + 0.5), -0.09, b, -(d + 0.5));
+      }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.Float32BufferAttribute(vertices, 3));
+    geo.computeVertexNormals();
+    return geo;
+  }, []);
+  useEffect(() => () => geometry.dispose(), [geometry]);
+  return <mesh geometry={geometry} receiveShadow><meshStandardMaterial color="ivory" roughness={0.96} polygonOffset polygonOffsetFactor={-2} polygonOffsetUnits={-2} /></mesh>;
+}
+
+function DeliveryBeacon({ g }: { g: Game }) {
+  const [, refresh] = useState(0);
+  useEffect(() => { const id = setInterval(() => refresh((n) => n + 1), 100); return () => clearInterval(id); }, []);
+  const target = upcomingDelivery(g);
+  if (!target || g.phase !== "run") return null;
+  const distance = Math.max(0, Math.round(target.s - g.s));
+  return <group position={[target.side * TARGET_X, height(target.s), -target.s]}>
+    <Html position={[0, 4.2, 0]} center zIndexRange={[20, 0]} style={{ pointerEvents: "none" }}>
+      <div className="flex flex-col items-center whitespace-nowrap font-hud text-hud-foreground">
+        <div className="rounded-md border-2 border-primary bg-hud/95 px-2 py-1 text-center shadow-hud">
+          <div className="font-bold text-primary">{target.side < 0 ? "◀ Q" : "E ▶"} · {distance} m</div>
+          <div className="text-xs">{target.kind === "mailbox" ? "MAILBOX" : target.kind === "kiosk" ? "ZOO KIOSK" : "PORCH"}</div>
+        </div>
+        <div className="h-7 w-0.5 bg-primary" />
+        <div className="text-lg leading-none text-primary">▼</div>
+      </div>
+    </Html>
+  </group>;
+}
+
 function seeded(n: number) { const x = Math.sin(n * 127.1) * 43758.5453; return x - Math.floor(x); }
 
 function Scenery() {
   const facadeMap = useTexture(facade);
   facadeMap.colorSpace = THREE.SRGBColorSpace;
   const bRef = useRef<THREE.InstancedMesh>(null); const tRef = useRef<THREE.InstancedMesh>(null); const cRef = useRef<THREE.InstancedMesh>(null);
-  const dRef = useRef<THREE.InstancedMesh>(null);
+
   const data = useMemo(() => {
     const builds: [number, number, number, number, number, string][] = [];
     const trees: [number, number, number][] = [];
-    const dashes: number[] = [];
+
     const pal = ["#e8a87c", "#d4766a", "#f1d98a", "#8fb8c9", "#c98fb0", "#f2efe6", "#9cc59a"];
     let i = 0;
     for (let s = -40; s < TRACK_LENGTH + 100; s += 9) {
@@ -98,9 +141,9 @@ function Scenery() {
           builds.push([side * (z === 4 ? 24 : 25 + r * 3), height(s) + h / 2, -s, w, h, pal[Math.floor(seeded(i + 7) * pal.length)] ?? "linen"]);
         } else if (r > 0.25) trees.push([side * (11 + r * 10), height(s), -s]);
       }
-      if ((z === 0 || z === 4) && Math.floor(s / 9) % 2 === 0) dashes.push(s);
+
     }
-    return { builds, trees, dashes };
+    return { builds, trees };
   }, []);
   useEffect(() => {
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), c = new THREE.Color();
@@ -111,15 +154,14 @@ function Scenery() {
       m.compose(new THREE.Vector3(x, y + 4 * k, z), q, new THREE.Vector3(k * 2.4, k * 2.6, k * 2.4)); cRef.current?.setMatrixAt(i, m);
       cRef.current?.setColorAt(i, c.set(zoneAt(-z) === 3 ? "#7cae3c" : "#4f8a34").offsetHSL(seeded(i + 1) * 0.06, 0, (seeded(i + 2) - 0.5) * 0.1));
     });
-    data.dashes.forEach((s, i) => { const e = new THREE.Euler(-Math.atan(slope(s)), 0, 0); m.compose(new THREE.Vector3(0, height(s) + 0.02, -s), new THREE.Quaternion().setFromEuler(e), new THREE.Vector3(0.18, 0.02, 3)); dRef.current?.setMatrixAt(i, m); });
-    [bRef, tRef, cRef, dRef].forEach((r) => { const mesh = r.current; if (!mesh) return; mesh.instanceMatrix.needsUpdate = true; if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true; });
+    [bRef, tRef, cRef].forEach((r) => { const mesh = r.current; if (!mesh) return; mesh.instanceMatrix.needsUpdate = true; if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true; });
   }, [data]);
   return (
     <>
       <instancedMesh ref={bRef} args={[undefined, undefined, data.builds.length]} castShadow receiveShadow><boxGeometry /><meshStandardMaterial map={facadeMap} roughness={0.85} /></instancedMesh>
       <instancedMesh ref={tRef} args={[undefined, undefined, data.trees.length]}><cylinderGeometry args={[0.2, 0.3, 3]} /><meshStandardMaterial color="#6b4a2f" /></instancedMesh>
       <instancedMesh ref={cRef} args={[undefined, undefined, data.trees.length]} castShadow><icosahedronGeometry args={[1, 2]} /><meshStandardMaterial roughness={0.9} /></instancedMesh>
-      <instancedMesh ref={dRef} args={[undefined, undefined, data.dashes.length]}><boxGeometry /><meshStandardMaterial color="#f4f1e8" /></instancedMesh>
+      <RoadPaint />
       <Landmarks />
     </>
   );
@@ -179,80 +221,6 @@ const M = {
   yellow: new THREE.MeshStandardMaterial({ color: "#f2c230" }),
   brown: new THREE.MeshStandardMaterial({ color: "#8a5f3a" }),
 };
-
-function ObModel({ o }: { o: Obstacle }) {
-  switch (o.kind) {
-    case "car": {
-      const mat = o.id % 2 ? M.red : M.blue;
-      return (<group rotation={[0, o.vx !== 0 ? Math.PI / 2 : 0, 0]}>
-        <mesh position={[0, 0.65, 0]} material={mat} castShadow><boxGeometry args={[1.9, 0.8, 4.1]} /></mesh>
-        <mesh position={[0, 1.3, 0.2]} material={M.glass}><boxGeometry args={[1.6, 0.6, 2]} /></mesh>
-        {([[-0.95, 1.3], [0.95, 1.3], [-0.95, -1.3], [0.95, -1.3]] as [number, number][]).map(([x, z], i) => <mesh key={i} position={[x, 0.35, z]} rotation={[0, 0, Math.PI / 2]} material={M.tire}><cylinderGeometry args={[0.35, 0.35, 0.3, 12]} /></mesh>)}
-      </group>);
-    }
-    case "pedestrian": return (<group>
-      <mesh position={[0, 0.45, 0]} material={M.pants}><boxGeometry args={[0.4, 0.9, 0.3]} /></mesh>
-      <mesh position={[0, 1.25, 0]} material={M.shirt} castShadow><boxGeometry args={[0.55, 0.7, 0.35]} /></mesh>
-      <mesh position={[0, 1.8, 0]} material={M.skin}><sphereGeometry args={[0.22, 10, 8]} /></mesh>
-      <mesh position={[0, 2.0, 0]} material={M.white}><cylinderGeometry args={[0.35, 0.35, 0.06, 12]} /></mesh>
-      <mesh position={[0.4, 1.5, 0]} rotation={[0, 0, -1]} material={M.skin}><boxGeometry args={[0.12, 0.6, 0.12]} /></mesh>
-      <mesh position={[-0.4, 1.5, 0]} rotation={[0, 0, 1]} material={M.skin}><boxGeometry args={[0.12, 0.6, 0.12]} /></mesh>
-    </group>);
-    case "mower": return (<group>
-      <mesh position={[0, 0.35, 0]} material={M.red} castShadow><boxGeometry args={[0.9, 0.4, 1]} /></mesh>
-      <mesh position={[0, 0.8, 0.6]} rotation={[0.6, 0, 0]} material={M.tire}><boxGeometry args={[0.7, 0.08, 1]} /></mesh>
-    </group>);
-    case "goose": case "flamingo": {
-      const body = o.kind === "goose" ? M.white : M.pink; const legH = o.kind === "goose" ? 0.3 : 1.0;
-      return (<group>
-        <mesh position={[0, legH / 2, 0]} material={M.orange}><cylinderGeometry args={[0.03, 0.03, legH]} /></mesh>
-        <mesh position={[0, legH + 0.25, 0]} scale={[0.35, 0.3, 0.55]} material={body} castShadow><sphereGeometry args={[1, 10, 8]} /></mesh>
-        <mesh position={[0, legH + 0.65, 0.3]} rotation={[0.3, 0, 0]} material={body}><cylinderGeometry args={[0.05, 0.07, 0.7]} /></mesh>
-        <mesh position={[0, legH + 1.0, 0.42]} material={body}><sphereGeometry args={[0.1, 8, 6]} /></mesh>
-        <mesh position={[0, legH + 0.98, 0.55]} rotation={[Math.PI / 2, 0, 0]} material={M.orange}><coneGeometry args={[0.05, 0.18, 6]} /></mesh>
-      </group>);
-    }
-    case "cart": return (<group>
-      <mesh position={[0, 0.7, 0]} material={M.wood} castShadow><boxGeometry args={[1.7, 0.6, 1.2]} /></mesh>
-      {[-0.6, -0.2, 0.2, 0.6].map((x) => <mesh key={x} position={[x, 1.1, 0]} material={x > 0 ? M.orange : M.yellow}><sphereGeometry args={[0.18, 8, 6]} /></mesh>)}
-      <mesh position={[0, 2, 0]} material={M.green}><boxGeometry args={[2, 0.1, 1.5]} /></mesh>
-      {[-0.9, 0.9].map((x) => <mesh key={x} position={[x, 0.35, 0]} rotation={[0, 0, Math.PI / 2]} material={M.tire}><cylinderGeometry args={[0.35, 0.35, 0.1, 12]} /></mesh>)}
-    </group>);
-    case "banana": return <mesh position={[0, 0.05, 0]} rotation={[0, 0, Math.PI / 2]} material={M.yellow}><torusGeometry args={[0.22, 0.06, 6, 12, Math.PI]} /></mesh>;
-    case "bench": return (<group>
-      <mesh position={[0, 0.45, 0]} material={M.wood} castShadow><boxGeometry args={[2.2, 0.1, 0.6]} /></mesh>
-      {[-0.9, 0.9].map((x) => <mesh key={x} position={[x, 0.22, 0]} material={M.tire}><boxGeometry args={[0.08, 0.45, 0.5]} /></mesh>)}
-    </group>);
-    case "curb": return <mesh position={[0, 0.15, 0]} material={M.stone} castShadow><boxGeometry args={[4.5, 0.3, 0.6]} /></mesh>;
-    case "fruit": return (<group>{Array.from({ length: 7 }).map((_, i) => <mesh key={i} position={[(seeded(o.id + i) - 0.5) * 1.3, 0.12, (seeded(o.id * 3 + i) - 0.5) * 0.7]} material={i % 2 ? M.orange : M.yellow}><sphereGeometry args={[0.13, 8, 6]} /></mesh>)}</group>);
-    case "sprinkler": return (<group>
-      <mesh position={[0, 0.1, 0]} material={M.green}><cylinderGeometry args={[0.15, 0.2, 0.2]} /></mesh>
-      <mesh position={[0, 0.8, 0]}><coneGeometry args={[0.9, 1.4, 12, 1, true]} /><meshStandardMaterial color="#9fd8ef" transparent opacity={0.35} side={THREE.DoubleSide} /></mesh>
-    </group>);
-    case "dog": return (<group>
-      <mesh position={[0, 0.45, 0]} scale={[0.3, 0.3, 0.6]} material={M.brown} castShadow><sphereGeometry args={[1, 10, 8]} /></mesh>
-      <mesh position={[0, 0.75, 0.5]} material={M.brown}><sphereGeometry args={[0.2, 8, 6]} /></mesh>
-      {([[-0.15, 0.3], [0.15, 0.3], [-0.15, -0.3], [0.15, -0.3]] as [number, number][]).map(([x, z], i) => <mesh key={i} position={[x, 0.15, z]} material={M.brown}><boxGeometry args={[0.08, 0.3, 0.08]} /></mesh>)}
-    </group>);
-  }
-}
-
-function Obstacles({ g }: { g: Game }) {
-  const refs = useRef<(THREE.Group | null)[]>([]);
-  useFrame((_, dt) => {
-    g.obstacles.forEach((o, i) => {
-      const r = refs.current[i]; if (!r) return;
-      const near = o.s - g.s < 160 && o.s - g.s > -20;
-      r.visible = near; if (!near) return;
-      r.position.set(o.x, height(o.s), -o.s);
-      const facing = o.vs < 0 ? 0 : o.vx !== 0 ? (o.vx > 0 ? Math.PI / 2 : -Math.PI / 2) : Math.PI;
-      if (o.kind !== "car") r.rotation.y = facing;
-      if (o.kind === "flamingo" || o.kind === "goose" || o.kind === "pedestrian") r.position.y += Math.abs(Math.sin(g.time * 8 + o.id)) * 0.1;
-      if (o.hit) { r.rotation.z += dt * 6; r.rotation.x += dt * 3; r.position.y += 0.6; }
-    });
-  });
-  return <>{g.obstacles.map((o, i) => <group key={o.id} ref={(el) => { refs.current[i] = el; }}><ObModel o={o} /></group>)}</>;
-}
 
 function TargetModel({ t }: { t: Target }) {
   if (t.kind === "mailbox") return (<group>
@@ -374,7 +342,8 @@ export function GameScene({ g, onReady }: { g: Game; onReady: () => void }) {
       </Environment>
       <Suspense fallback={null}><Ground /><Scenery /><DetailedStreet g={g} /><AssetsReady onReady={onReady} /></Suspense>
       <Targets g={g} />
-      <Obstacles g={g} />
+      <Suspense fallback={null}><DetailedObstacles g={g} /></Suspense>
+      <DeliveryBeacon g={g} />
       <Rider g={g} />
       <Stepper g={g} onReady={() => undefined} />
     </Canvas>

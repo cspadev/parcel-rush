@@ -2,10 +2,11 @@ import { cn } from "@/lib/utils";
 import { useEffect, useReducer } from "react";
 import { Package, Gauge, Star, Volume2, VolumeX, MapPin, Check, Circle, Zap } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { type Game, ZONES, TRACK_LENGTH, nextTarget, SWEET, GREEN, YELLOW, START_PACKAGES, BOOST_DURATION, slope } from "./sim";
+import { type Game, ZONES, TRACK_LENGTH, SWEET, GREEN, YELLOW, START_PACKAGES, BOOST_DURATION, slope } from "./sim";
 import { input } from "./input";
 import { isMuted, setMuted } from "./audio";
 import type { Input } from "./sim";
+import { upcomingDelivery } from "./presentation";
 
 const panel = "rounded-lg border border-hud-border bg-hud/85 text-hud-foreground backdrop-blur-sm shadow-hud";
 const TNAME = { mailbox: "Mailbox", porch: "Shop Porch", kiosk: "Zoo Kiosk" };
@@ -33,7 +34,7 @@ export function Hud({ g }: { g: Game }) {
   const [, tick] = useReducer((x: number) => x + 1, 0);
   useEffect(() => { const id = setInterval(tick, 66); return () => clearInterval(id); }, []);
   const kmh = g.v * 3.6;
-  const t = nextTarget(g);
+  const t = upcomingDelivery(g);
   const dz = t ? t.s - g.s : 0;
   const prog = g.s / TRACK_LENGTH;
   const speedBonus = kmh > 60 ? 0.8 : kmh > 40 ? 0.4 : 0;

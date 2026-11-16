@@ -16,6 +16,9 @@ export const DRAG = 0.0018; // per v²
 export const ROLL = 0.35;
 export const GRAVITY = 9.8;
 export const HOP_V = 5.6;
+export const FAST_HOP_V = 10;
+export const FAST_HOP_SPEED = 60 / 3.6;
+export const CAR_CLEARANCE = 1.65;
 export const STEER = 0.32; // lateral speed per m/s forward
 export const MAX_RISK = 5;
 export const BASE_TIP = 10;
@@ -222,7 +225,7 @@ export function step(g: Game, inp: Input, dtRaw: number) {
   if (Math.abs(g.x) > ROAD_HALF) { g.x = Math.sign(g.x) * ROAD_HALF; g.vx = 0; }
   g.lean += (-steer * Math.min(0.5, 0.15 + g.v * 0.015) - g.lean) * (1 - Math.exp(-6 * dt));
   // hop
-  if (inp.hop && !prevIn.hop && g.y <= 0) { g.vy = HOP_V; g.sounds.push("hop"); }
+  if (inp.hop && !prevIn.hop && g.y <= 0) { g.vy = g.v >= FAST_HOP_SPEED ? FAST_HOP_V : HOP_V; g.sounds.push("hop"); }
   if (g.y > 0 || g.vy > 0) {
     g.vy -= GRAVITY * 1.6 * dt; g.y += g.vy * dt;
     if (g.y <= 0) { g.y = 0; g.vy = 0; g.sounds.push("land"); }
@@ -248,6 +251,7 @@ export function step(g: Game, inp: Input, dtRaw: number) {
     if (o.hit) continue;
     const dz = Math.abs(o.s - g.s); const dx = Math.abs(o.x - g.x);
     if (dz < o.d / 2 + 0.6 && dx < o.w / 2 + 0.35) {
+      if (o.kind === "car" && g.y > CAR_CLEARANCE) continue;
       if (o.hopable && g.y > 0.45) continue;
       o.hit = true;
       const dmg = o.kind === "car" ? 28 : o.hopable ? 10 : 16;

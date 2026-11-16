@@ -49,4 +49,21 @@ describe("delivery rules", () => {
     step(g, { ...idle, down: true }, 0.05);
     expect(g.boostTime).toBe(0);
   });
+  it("full-speed jumps are higher and can clear a car roof", () => {
+    const g = newGame(1); g.phase = "run"; g.s = 700; g.v = 80 / 3.6; g.obstacles = [];
+    step(g, idle, 0.016);
+    step(g, { ...idle, hop: true }, 0.016);
+    for (let i = 0; i < 20; i++) step(g, idle, 0.016);
+    expect(g.y).toBeGreaterThan(1.65);
+    g.obstacles = [{ id: 1, kind: "car", s: g.s + 0.5, x: g.x, vs: 0, vx: 0, w: 2, d: 4.2, hopable: false, hit: false, passed: false }];
+    step(g, idle, 0.016);
+    expect(g.damage).toBe(0);
+    expect(g.obstacles[0]?.hit).toBe(false);
+  });
+  it("a low jump still collides with a car", () => {
+    const g = newGame(1); g.phase = "run"; g.y = 1;
+    g.obstacles = [{ id: 1, kind: "car", s: 0.5, x: g.x, vs: 0, vx: 0, w: 2, d: 4.2, hopable: false, hit: false, passed: false }];
+    step(g, idle, 0.016);
+    expect(g.damage).toBe(28);
+  });
 });
