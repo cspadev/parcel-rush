@@ -15,3 +15,9 @@
 - [x] Recharge sprint once per successfully jumped obstacle.
 - [x] Add shallow stream crossings and loose gravel patches.
 - [x] Correct pedal contact and foot orientation; verify rules and a live stream jump with zero damage and sprint restored. Phone screenshot check timed out; real-device feel remains unverified.
+
+# Mobile controls and selectable worlds
+- [ ] Add a single auto-aim throw action and simplify phone action buttons.
+- [ ] Add City, Zoo, Village and All selections, with All joining the worlds continuously.
+- [ ] Add countryside models and distinct zoo/village road surfaces and scenery.
+- [ ] Verify selection, throwing, continuous transitions and phone layout.

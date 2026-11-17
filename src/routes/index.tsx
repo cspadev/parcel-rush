@@ -2,8 +2,9 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useReducer, useRef, useState } from "react";
 import { GameScene } from "@/game/Scene";
 import { Hud, TouchControls } from "@/game/Hud";
-import { newGame, START_PACKAGES, type Game } from "@/game/sim";
-import { bindKeyboard } from "@/game/input";
+import { newGame, LEVELS, type Game, type LevelId } from "@/game/sim";
+import { bindKeyboard, input } from "@/game/input";
+import { Building2, Bird, Tractor, Route as RouteIcon, ArrowLeft } from "lucide-react";
 import { initAudio } from "@/game/audio";
 import { Button } from "@/components/ui/button";
 import { installDebug } from "@/game/debug";
@@ -23,20 +24,27 @@ export const Route = createFileRoute("/")({
   component: GamePage,
 });
 
-const panel = "rounded-2xl border border-hud-border bg-hud/90 text-hud-foreground shadow-hud backdrop-blur";
-const btn = "rounded-xl bg-primary px-8 py-3 font-display text-xl text-primary-foreground shadow-hud transition hover:scale-105 active:scale-95";
+const panel = "rounded-lg border border-hud-border bg-hud/90 text-hud-foreground shadow-hud backdrop-blur";
+const btn = "rounded-lg bg-primary px-8 py-3 font-display text-xl text-primary-foreground shadow-hud";
+const levelIcons = { city: Building2, zoo: Bird, village: Tractor, all: RouteIcon };
 
 function GamePage() {
   const g = useRef<Game>(newGame());
   const [run, setRun] = useState(0);
   const [ready, setReady] = useState(false);
+  const [level, setLevel] = useState<LevelId>("city");
   const [, tick] = useReducer((x: number) => x + 1, 0);
   const phase = g.current.phase;
 
   useEffect(() => bindKeyboard(), []);
   useEffect(() => installDebug(() => g.current), []);
   useEffect(() => { const id = setInterval(tick, 150); return () => clearInterval(id); }, []);
-  const start = () => { initAudio(); if (g.current.phase !== "start") { g.current = newGame(); setRun((r) => r + 1); } g.current.phase = "run"; tick(); };
+  const resetInput = () => { for (const key of Object.keys(input) as (keyof typeof input)[]) input[key] = false; };
+  const selectLevel = (next: LevelId) => {
+    resetInput(); setLevel(next); g.current = newGame(undefined, next); setReady(false); setRun((r) => r + 1);
+  };
+  const start = () => { initAudio(); resetInput(); if (g.current.phase !== "start") { g.current = newGame(undefined, g.current.level); setReady(false); setRun((r) => r + 1); } g.current.phase = "run"; tick(); };
+  const menu = () => { selectLevel(g.current.level); tick(); };
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
       const p = g.current.phase;
@@ -49,22 +57,17 @@ function GamePage() {
   return (
     <main className="relative h-dvh w-full overflow-hidden bg-background font-hud" data-scene-ready={ready ? "" : undefined}>
       <GameScene key={run} g={s} onReady={() => setReady(true)} />
-      {phase === "run" && <><Hud g={s} /><TouchControls /></>}
+      {phase === "run" && <><Hud g={s} /><TouchControls /><Button variant="ghost" size="icon" className="absolute right-2 top-52 bg-hud/80 text-hud-foreground sm:right-4" aria-label="Back to levels" title="Back to levels" onClick={menu}><ArrowLeft className="size-4" /></Button></>}
       {!ready && <div className="absolute inset-0 grid place-items-center bg-background font-display text-2xl text-foreground">Pumping the tires…</div>}
       {phase === "start" && (
         <div className="absolute inset-0 grid place-items-center overflow-y-auto bg-hud/30 p-4">
           <div className={`${panel} max-w-xl p-6 text-center`}>
-            <p className="font-hud text-sm font-bold uppercase tracking-widest text-primary">Express courier · 5 zones · {START_PACKAGES} parcels</p>
+            <p className="font-hud text-sm font-bold uppercase text-primary">Express courier · {s.trackLength / 1000} km · {s.packageCount} parcels</p>
             <h1 className="mt-1 font-display text-5xl leading-none sm:text-6xl">RUSH HOUR <span className="text-primary">RIDER</span></h1>
-            <p className="mt-3 text-sm opacity-90">Bomb down the boulevard, hop the plaza, outrun the geese and survive the zoo. Cut it close for a bigger risk multiplier — but every crash dents your cargo.</p>
-            <div className="mt-4 grid grid-cols-2 gap-2 text-left text-sm">
-              {[["A / D  ◀ ▶", "Lean & weave"], ["W / S", "Pedal / brake"], ["Space", "Bunny hop"], ["Q / E", "Toss left / right"], ["Shift / ⚡", "Stand & sprint"]].map(([k, v]) => (
-                <div key={k} className="rounded-lg bg-muted/20 px-3 py-2"><span className="font-display text-primary">{k}</span><br />{v}</div>
-              ))}
+            <div className="mt-5 grid grid-cols-2 gap-2 text-left">
+              {LEVELS.map((item) => { const Icon = levelIcons[item.id]; return <Button key={item.id} variant="ghost" aria-pressed={level === item.id} onClick={() => selectLevel(item.id)} className={`h-auto min-h-16 justify-start gap-3 whitespace-normal rounded-md border p-3 ${level === item.id ? "border-primary bg-primary/15 text-primary" : "border-hud-border bg-hud/60 text-hud-foreground"}`}><Icon className="size-6 shrink-0" /><span><span className="block font-display text-base">{item.name}</span><span className="block text-xs opacity-80">{item.subtitle}</span></span></Button>; })}
             </div>
-            <p className="mt-3 text-xs opacity-80">Throw when the target ring glows <span className="font-bold text-good">green</span>. Toss mid-hop for an Airborne Stunt ×2.</p>
             <Button className={`${btn} mt-5 h-auto`} onClick={start}>START RIDE</Button>
-            <p className="mt-2 text-xs opacity-60">Press Enter to start</p>
           </div>
         </div>
       )}
@@ -79,7 +82,7 @@ function GamePage() {
               ))}
             </div>
             <Button className={`${btn} mt-5 h-auto`} onClick={start}>RIDE AGAIN</Button>
-            <p className="mt-2 text-xs opacity-60">Press R to restart</p>
+            <Button variant="ghost" className="mt-2 w-full text-hud-foreground" onClick={menu}><ArrowLeft className="size-4" />Choose level</Button>
           </div>
         </div>
       )}

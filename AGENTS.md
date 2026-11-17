@@ -37,3 +37,5 @@ use the editor.
 - Mount detailed obstacle clones only near the rider, with separate Suspense boundaries, to bound active models and avoid hiding neighboring obstacles while loading.
 - Solve rider legs against the cloned bicycle's actual pedal transforms and explicitly level foot bones; imported rest-pose foot rotations must not follow calf bend.
 - Surface hazards share obstacle dimensions and height/slope sampling with collision rules; a jump recharge is awarded only after a cleared obstacle's rear edge and at most once per obstacle.
+- Level selection, world lookup, route length and height profiles live in sim.ts; pass the game's level to all terrain sampling so continuous-world transitions share the simulation's road.
+- Input edge state belongs to each Game instance; smart throwing selects a forward target without changing delivery grading, and F leaves Space reserved for jumping.

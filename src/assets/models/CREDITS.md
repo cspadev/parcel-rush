@@ -11,3 +11,4 @@
 - German Shepherd: https://3dassets.dev/assets/pets-and-companions-hd-german-shepherd-1cf70c67 — CC0 1.0 Universal.
 - Petrol Push Mower: https://3dassets.dev/assets/lawn-mowing-simulator-kit-basic-petrol-push-mower-3126b653 — CC0 1.0 Universal; stylized equipment asset.
 - Lawn Sprinkler: https://3dassets.dev/assets/lawn-mowing-simulator-kit-lawn-sprinkler-b1997f0e — CC0 1.0 Universal; stylized equipment asset.
+- Farm Tractor, Pickup Truck, Wooden Barrel, Hay Barn: https://tevy.dev/models.json — CC0-1.0 verified in model metadata; detailed LOD1.

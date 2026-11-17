@@ -1,6 +1,22 @@
 // Pure game rules: no React, no three.js. The scene only draws this state.
 export const TRACK_LENGTH = 3000;
 export const ZONE_LEN = 600;
+export type LevelId = "city" | "zoo" | "village" | "all";
+export const LEVELS: { id: LevelId; name: string; subtitle: string }[] = [
+  { id: "city", name: "City", subtitle: "Suburban Downhill" },
+  { id: "zoo", name: "Zoo", subtitle: "Wild Safari" },
+  { id: "village", name: "Village", subtitle: "Countryside Chaos" },
+  { id: "all", name: "All", subtitle: "Continuous Ride" },
+];
+export function trackLength(level: LevelId) { return level === "all" ? TRACK_LENGTH * 3 : TRACK_LENGTH; }
+export function worldAt(s: number, level: LevelId): Exclude<LevelId, "all"> {
+  if (level !== "all") return level;
+  return s < TRACK_LENGTH ? "city" : s < TRACK_LENGTH * 2 ? "zoo" : "village";
+}
+export function worldName(g: Game) {
+  const world = worldAt(g.s, g.level);
+  return world === "city" ? (ZONES[g.zone] ?? ZONES[0]).name : world === "zoo" ? "Wild Safari Zoo" : "Countryside Chaos";
+}
 export const ZONES = [
   { name: "Steep Downhill Boulevard", short: "Downhill Blvd" },
   { name: "Town Plaza & Fountain", short: "Town Plaza" },
@@ -34,7 +50,7 @@ export const BOOST_ACCEL = 14;
 
 export type ObKind =
   | "car" | "pedestrian" | "mower" | "goose" | "flamingo" | "cart"
-  | "banana" | "bench" | "curb" | "fruit" | "sprinkler" | "dog" | "stream" | "gravel";
+  | "banana" | "bench" | "curb" | "fruit" | "sprinkler" | "dog" | "stream" | "gravel" | "tractor" | "pickup" | "barrel";
 
 export interface Obstacle {
   id: number; kind: ObKind; s: number; x: number; vs: number; vx: number;
@@ -49,6 +65,8 @@ export interface Popup { id: number; text: string; tone: "good" | "great" | "bad
 export type SoundEvent = "toss" | "chime" | "good" | "crash" | "clang" | "shatter" | "hop" | "land" | "nearmiss" | "zone";
 
 export interface Game {
+  level: LevelId; trackLength: number; packageCount: number;
+  held: { hop: boolean; tossL: boolean; tossR: boolean; toss: boolean };
   phase: "start" | "run" | "over" | "win";
   s: number; x: number; y: number; vy: number; v: number; vx: number; lean: number;
   damage: number; packages: number; tips: number; combo: number; risk: number;
@@ -60,15 +78,22 @@ export interface Game {
   seed: number;
 }
 
-export interface Input { left: boolean; right: boolean; up: boolean; down: boolean; hop: boolean; tossL: boolean; tossR: boolean; boost?: boolean }
+export interface Input { left: boolean; right: boolean; up: boolean; down: boolean; hop: boolean; tossL: boolean; tossR: boolean; toss?: boolean; boost?: boolean }
 
 function rng(seed: number) {
   let a = seed >>> 0;
   return () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 }
 
-export function height(s: number): number {
+export function height(s: number, level: LevelId = "city"): number {
+  if (level === "all") {
+    if (s <= TRACK_LENGTH) return height(s, "city");
+    if (s <= TRACK_LENGTH * 2) return -177 + height(s - TRACK_LENGTH, "zoo");
+    return -249 + height(s - TRACK_LENGTH * 2, "village");
+  }
   const c = Math.max(0, Math.min(TRACK_LENGTH, s));
+  if (level === "zoo") return -c * 0.024 + Math.sin(c / 150) * Math.sin(c / TRACK_LENGTH * Math.PI) * 4;
+  if (level === "village") return -c / 60 + Math.sin(c / 170) * Math.sin(c / TRACK_LENGTH * Math.PI) * 9;
   if (c < 600) {
     // A gentle crest, a frightening 52% chute, then a smooth run-out.
     const u = c / 600;
@@ -79,8 +104,8 @@ export function height(s: number): number {
   if (c < 2400) return -((c - 1800) / 600) * 72;
   return -72 - ((c - 2400) / 600) * 105;
 }
-export function slope(s: number) { return (height(s + 1) - height(s - 1)) / 2; }
-export function zoneAt(s: number) { return Math.min(4, Math.max(0, Math.floor(s / ZONE_LEN))); }
+export function slope(s: number, level: LevelId = "city") { return (height(s + 1, level) - height(s - 1, level)) / 2; }
+export function zoneAt(s: number) { return Math.min(4, Math.max(0, Math.floor(Math.max(0, s) % TRACK_LENGTH / ZONE_LEN))); }
 
 const DIMS: Record<ObKind, [number, number, boolean]> = {
   car: [2.0, 4.2, false], pedestrian: [0.7, 0.7, false], mower: [1.0, 1.2, false],
@@ -88,9 +113,10 @@ const DIMS: Record<ObKind, [number, number, boolean]> = {
   banana: [0.6, 0.6, true], bench: [2.2, 0.8, true], curb: [4.5, 0.6, true],
   fruit: [1.4, 0.8, true], sprinkler: [0.6, 0.6, true], dog: [0.8, 1.0, false],
   stream: [12.4, 2.4, true], gravel: [2.8, 2.2, true],
+  tractor: [2.4, 4.5, false], pickup: [2.0, 4.7, false], barrel: [0.8, 0.8, true],
 };
 
-export function generate(seed: number) {
+export function generate(seed: number, level: LevelId = "city") {
   const r = rng(seed);
   const obstacles: Obstacle[] = [];
   let id = 1;
@@ -99,10 +125,18 @@ export function generate(seed: number) {
     obstacles.push({ id: id++, kind, s, x, vs, vx, w, d, hopable, hit: false, passed: false });
   };
   const pick = <T,>(a: readonly [T, ...T[]]): T => a[Math.floor(r() * a.length)] ?? a[0];
-  for (let s = 70; s < TRACK_LENGTH - 60; s += 14 + r() * 16) {
+  const length = trackLength(level);
+  for (let s = 70; s < length - 60; s += 14 + r() * 16) {
     const z = zoneAt(s);
     const x = (r() * 2 - 1) * 5;
-    if (z === 0) {
+    const world = worldAt(s, level);
+    if (world === "village") {
+      const k = pick(["tractor", "pickup", "barrel", "dog", "goose", "mower", "pedestrian", "gravel"] as const);
+      add(k, s, x, k === "tractor" ? 3 : k === "pickup" ? -4 : 0, k === "dog" ? 2 : k === "pedestrian" ? 1 : 0);
+    } else if (world === "zoo") {
+      const k = pick(["flamingo", "flamingo", "goose", "cart", "banana", "fruit", "bench", "sprinkler", "pedestrian"] as const);
+      add(k, s, x, 0, k === "flamingo" || k === "goose" ? (r() < 0.5 ? -1 : 1) * 2 : k === "cart" ? 1 : k === "pedestrian" ? 1.2 : 0);
+    } else if (z === 0) {
       const k = pick(["car", "car", "carx", "pedestrian", "mower", "curb"] as const);
       if (k === "car") add("car", s, r() < 0.5 ? -2.2 : 2.2, -6 - r() * 5);
       else if (k === "carx") { const sx = r() < 0.5 ? -9 : 9; add("car", s, sx, 0, sx < 0 ? 5 : -5); }
@@ -123,23 +157,28 @@ export function generate(seed: number) {
       add(k, s, x, 0, k === "cart" ? 2 : k === "pedestrian" ? 1.3 : k === "dog" ? 3 : 0);
     }
   }
-  for (const s of [1340, 1570, 1730]) add("stream", s, 0);
-  for (const s of [260, 770, 1470, 2090, 2650]) add("gravel", s, r() < 0.5 ? -2.4 : 2.4);
+  for (let offset = 0; offset < length; offset += TRACK_LENGTH) {
+    for (const s of [1340, 1570, 1730]) add("stream", offset + s, 0);
+    for (const s of [260, 770, 1470, 2090, 2650]) add("gravel", offset + s, r() < 0.5 ? -2.4 : 2.4);
+  }
   obstacles.sort((a, b) => a.s - b.s);
   const targets: Target[] = [];
   const kinds = ["mailbox", "porch", "porch", "kiosk", "porch"] as const;
-  for (let i = 0; i < START_PACKAGES; i++) {
-    const s = 120 + i * ((TRACK_LENGTH - 200) / START_PACKAGES) + r() * 40;
-    targets.push({ id: i, s, side: r() < 0.5 ? -1 : 1, kind: kinds[zoneAt(s)] ?? "porch", delivered: false });
+  for (let offset = 0; offset < length; offset += TRACK_LENGTH) for (let i = 0; i < START_PACKAGES; i++) {
+    const s = offset + 120 + i * ((TRACK_LENGTH - 200) / START_PACKAGES) + r() * 40;
+    const world = worldAt(s, level);
+    targets.push({ id: targets.length, s, side: r() < 0.5 ? -1 : 1, kind: world === "zoo" ? "kiosk" : world === "village" ? "porch" : kinds[zoneAt(s)] ?? "porch", delivered: false });
   }
   return { obstacles, targets };
 }
 
-export function newGame(seed = Date.now() % 100000): Game {
-  const { obstacles, targets } = generate(seed);
+export function newGame(seed = Date.now() % 100000, level: LevelId = "city"): Game {
+  const { obstacles, targets } = generate(seed, level);
   return {
+    level, trackLength: trackLength(level), packageCount: targets.length,
+    held: { hop: false, tossL: false, tossR: false, toss: false },
     phase: "start", s: 0, x: 3, y: 0, vy: 0, v: 6, vx: 0, lean: 0,
-    damage: 0, packages: START_PACKAGES, tips: 0, combo: 0, risk: 1,
+    damage: 0, packages: targets.length, tips: 0, combo: 0, risk: 1,
     topSpeed: 0, perfect: 0, delivered: 0, riskScore: 0, nearMisses: 0,
     time: 0, zone: 0, heat: 0, obstacles, targets, popups: [], sounds: [], shake: 0, lastToss: null, seed,
     boostTime: 0, boostCooldown: 0, boostHeld: false,
@@ -202,7 +241,10 @@ export function toss(g: Game, side: -1 | 1) {
   if (airborne) pop(g, "AIRBORNE STUNT TOSS ×2", "great");
 }
 
-const prevIn = { hop: false, tossL: false, tossR: false };
+export function autoToss(g: Game) {
+  const target = g.targets.filter((t) => !t.delivered && t.s - g.s >= 0 && t.s - g.s <= 35).sort((a, b) => a.s - b.s)[0];
+  toss(g, target?.side ?? (g.vx < 0 || (g.vx === 0 && g.x < 0) ? -1 : 1));
+}
 
 export function step(g: Game, inp: Input, dtRaw: number) {
   if (g.phase !== "run") return;
@@ -219,7 +261,7 @@ export function step(g: Game, inp: Input, dtRaw: number) {
   g.boostHeld = Boolean(inp.boost);
   if (inp.down) g.boostTime = 0;
   // forward
-  const sl = slope(g.s);
+  const sl = slope(g.s, g.level);
   let a = -GRAVITY * sl * 0.9 - DRAG * g.v * g.v - ROLL;
   if (inp.up) a += ACCEL * Math.max(0.25, 1 - g.v / 20);
   if (inp.down) a -= BRAKE;
@@ -235,20 +277,23 @@ export function step(g: Game, inp: Input, dtRaw: number) {
   if (Math.abs(g.x) > ROAD_HALF) { g.x = Math.sign(g.x) * ROAD_HALF; g.vx = 0; }
   g.lean += (-steer * Math.min(0.5, 0.15 + g.v * 0.015) - g.lean) * (1 - Math.exp(-6 * dt));
   // hop
-  if (inp.hop && !prevIn.hop && g.y <= 0) { g.vy = jumpVelocity(g.v); g.sounds.push("hop"); }
+  if (inp.hop && !g.held.hop && g.y <= 0) { g.vy = jumpVelocity(g.v); g.sounds.push("hop"); }
   if (g.y > 0 || g.vy > 0) {
     g.vy -= GRAVITY * 1.6 * dt; g.y += g.vy * dt;
     if (g.y <= 0) { g.y = 0; g.vy = 0; g.sounds.push("land"); }
   }
-  if (inp.tossL && !prevIn.tossL) toss(g, -1);
-  if (inp.tossR && !prevIn.tossR) toss(g, 1);
-  prevIn.hop = inp.hop; prevIn.tossL = inp.tossL; prevIn.tossR = inp.tossR;
+  if (inp.toss && !g.held.toss) autoToss(g);
+  else {
+    if (inp.tossL && !g.held.tossL) toss(g, -1);
+    if (inp.tossR && !g.held.tossR) toss(g, 1);
+  }
+  g.held = { hop: inp.hop, tossL: inp.tossL, tossR: inp.tossR, toss: Boolean(inp.toss) };
 
   const kmh = g.v * 3.6;
   g.topSpeed = Math.max(g.topSpeed, kmh);
   g.heat = Math.min(1, Math.max(0, (kmh - 45) / 65));
   const z = zoneAt(g.s);
-  if (z !== g.zone) { g.zone = z; g.sounds.push("zone"); pop(g, `ZONE ${z + 1}: ${(ZONES[z] ?? ZONES[0]).name.toUpperCase()}`, "info"); }
+  if (z !== g.zone) { g.zone = z; g.sounds.push("zone"); pop(g, worldName(g).toUpperCase(), "info"); }
   g.shake = Math.max(0, g.shake - dt * 2);
 
   // obstacles
@@ -260,13 +305,14 @@ export function step(g: Game, inp: Input, dtRaw: number) {
     if (o.kind !== "car" && Math.abs(o.x) > ROAD_HALF) { o.x = Math.sign(o.x) * ROAD_HALF; o.vx = -o.vx; }
     if (o.hit) continue;
     const dz = Math.abs(o.s - g.s); const dx = Math.abs(o.x - g.x);
-    const clearance = o.kind === "car" ? CAR_CLEARANCE : o.kind === "stream" ? 0.12 : o.kind === "gravel" ? 0.08 : o.hopable ? 0.45 : o.kind === "pedestrian" ? 1.85 : o.kind === "flamingo" ? 1.7 : 1.1;
+    const vehicle = o.kind === "car" || o.kind === "pickup" || o.kind === "tractor";
+    const clearance = o.kind === "tractor" ? 2.6 : vehicle ? CAR_CLEARANCE : o.kind === "stream" ? 0.12 : o.kind === "gravel" ? 0.08 : o.kind === "barrel" ? 0.9 : o.hopable ? 0.45 : o.kind === "pedestrian" ? 1.85 : o.kind === "flamingo" ? 1.7 : 1.1;
     if (dz < o.d / 2 + 0.6 && dx < o.w / 2 + 0.35) {
       if (g.y > clearance) { o.jumped = true; continue; }
       o.hit = true;
-      const dmg = o.kind === "car" ? 28 : o.hopable ? 10 : 16;
+      const dmg = vehicle ? 28 : o.hopable ? 10 : 16;
       g.damage = Math.min(100, g.damage + dmg);
-      g.v *= o.kind === "car" ? 0.3 : 0.55;
+      g.v *= vehicle ? 0.3 : 0.55;
       g.combo = 0; g.risk = 1; g.shake = 1;
       g.sounds.push("crash");
       pop(g, `WIPEOUT! -${dmg}% cargo`, "bad");
@@ -289,7 +335,7 @@ export function step(g: Game, inp: Input, dtRaw: number) {
   // speed builds risk too
   if (kmh > 60) g.riskScore += Math.round(dt * kmh);
   g.popups = g.popups.filter((p) => g.time - p.t < 1.6);
-  if (g.s >= TRACK_LENGTH) {
+  if (g.s >= g.trackLength) {
     g.phase = "win";
     const bonus = Math.round(g.tips * 0.25 + Math.max(0, 100 - g.damage));
     g.tips += bonus;

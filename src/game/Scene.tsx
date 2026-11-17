@@ -2,7 +2,7 @@ import { useMemo, useRef, useEffect, Suspense } from "react";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { Environment, Html, Lightformer, useTexture } from "@react-three/drei";
 import * as THREE from "three";
-import { height, slope, step, TRACK_LENGTH, TARGET_X, SWEET, GREEN, YELLOW, zoneAt, type Game, type Obstacle, type Target } from "./sim";
+import { height, slope, step, TRACK_LENGTH, TARGET_X, SWEET, GREEN, YELLOW, zoneAt, type Game, type Obstacle, type Target, worldAt } from "./sim";
 import { input } from "./input";
 import { DetailedCyclist, DetailedStreet, DetailedObstacles } from "./Models";
 import facade from "@/assets/stone-facade.jpg";
@@ -32,7 +32,7 @@ function noiseTexture() {
   const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; return t;
 }
 
-function Ground() {
+function Ground({ g: game }: { g: Game }) {
   const maps = useTexture([asphalt.url, asphaltNormal.url, asphaltRough.url]);
   useEffect(() => { maps.forEach((t, i) => { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; if (i === 0) t.colorSpace = THREE.SRGBColorSpace; t.needsUpdate = true; }); }, [maps]);
   const { geo, tex } = useMemo(() => {
@@ -41,8 +41,8 @@ function Ground() {
     const pos: number[] = [], col: number[] = [], uv: number[] = [], idx: number[] = [];
     const c = new THREE.Color();
     let rows = 0;
-    for (let s = -60; s <= TRACK_LENGTH + 120; s += 3) {
-      const z = zoneAt(s); const h = height(s);
+    for (let s = -60; s <= game.trackLength + 120; s += 3) {
+      const world = worldAt(s, game.level); const z = world === "zoo" ? 2 : world === "village" ? 3 : zoneAt(s); const h = height(s, game.level);
       xs.forEach((x, i) => {
         const edge = Math.abs(x) > 9 ? 0.6 : 0;
         pos.push(x, h + edge - (band[i] === "road" ? 0.02 : 0), -s);
@@ -70,21 +70,21 @@ function Ground() {
     g.setIndex([...verge, ...road]);
     g.addGroup(0, verge.length, 0); g.addGroup(verge.length, road.length, 1);
     return { geo: g, tex: noiseTexture() };
-  }, []);
+  }, [game.level]);
   return <mesh geometry={geo} receiveShadow>
     <meshStandardMaterial attach="material-0" vertexColors map={tex} roughness={0.95} />
-    <meshStandardMaterial attach="material-1" map={maps[0] ?? null} normalMap={maps[1] ?? null} normalScale={new THREE.Vector2(0.6, 0.6)} roughnessMap={maps[2] ?? null} roughness={0.92} />
+    <meshStandardMaterial attach="material-1" vertexColors map={maps[0] ?? null} normalMap={maps[1] ?? null} normalScale={new THREE.Vector2(0.6, 0.6)} roughnessMap={maps[2] ?? null} roughness={0.92} />
   </mesh>;
 }
 
-function RoadPaint() {
+function RoadPaint({ g }: { g: Game }) {
   const geometry = useMemo(() => {
     const vertices: number[] = [];
-    for (let s = 0; s < TRACK_LENGTH; s += 18) {
-      if (zoneAt(s) !== 0 && zoneAt(s) !== 4) continue;
+    for (let s = 0; s < g.trackLength; s += 18) {
+      if (worldAt(s, g.level) !== "city" || (zoneAt(s) !== 0 && zoneAt(s) !== 4)) continue;
       for (let d = s; d < s + 3; d += 0.5) {
-        const a = roadSurfaceHeight(d) + 0.006;
-        const b = roadSurfaceHeight(d + 0.5) + 0.006;
+        const a = roadSurfaceHeight(d, g.level) + 0.006;
+        const b = roadSurfaceHeight(d + 0.5, g.level) + 0.006;
         vertices.push(-0.09, a, -d, 0.09, a, -d, -0.09, b, -(d + 0.5),
           0.09, a, -d, 0.09, b, -(d + 0.5), -0.09, b, -(d + 0.5));
       }
@@ -93,7 +93,7 @@ function RoadPaint() {
     geo.setAttribute("position", new THREE.Float32BufferAttribute(vertices, 3));
     geo.computeVertexNormals();
     return geo;
-  }, []);
+  }, [g.level]);
   useEffect(() => () => geometry.dispose(), [geometry]);
   return <mesh geometry={geometry} receiveShadow><meshStandardMaterial color="ivory" roughness={0.96} polygonOffset polygonOffsetFactor={-2} polygonOffsetUnits={-2} /></mesh>;
 }
@@ -104,11 +104,11 @@ function DeliveryBeacon({ g }: { g: Game }) {
   const target = upcomingDelivery(g);
   if (!target || g.phase !== "run") return null;
   const distance = Math.max(0, Math.round(target.s - g.s));
-  return <group position={[target.side * TARGET_X, height(target.s), -target.s]}>
+  return <group position={[target.side * TARGET_X, height(target.s, g.level), -target.s]}>
     <Html position={[0, 4.2, 0]} center zIndexRange={[20, 0]} style={{ pointerEvents: "none" }}>
       <div className="flex flex-col items-center whitespace-nowrap font-hud text-hud-foreground">
         <div className="rounded-md border-2 border-primary bg-hud/95 px-2 py-1 text-center shadow-hud">
-          <div className="font-bold text-primary">{target.side < 0 ? "◀ Q" : "E ▶"} · {distance} m</div>
+          <div className="font-bold text-primary">{target.side < 0 ? "◀ THROW" : "THROW ▶"} · {distance} m</div>
           <div className="text-xs">{target.kind === "mailbox" ? "MAILBOX" : target.kind === "kiosk" ? "ZOO KIOSK" : "PORCH"}</div>
         </div>
         <div className="h-7 w-0.5 bg-primary" />
@@ -120,7 +120,7 @@ function DeliveryBeacon({ g }: { g: Game }) {
 
 function seeded(n: number) { const x = Math.sin(n * 127.1) * 43758.5453; return x - Math.floor(x); }
 
-function Scenery() {
+function Scenery({ g }: { g: Game }) {
   const facadeMap = useTexture(facade);
   facadeMap.colorSpace = THREE.SRGBColorSpace;
   const bRef = useRef<THREE.InstancedMesh>(null); const tRef = useRef<THREE.InstancedMesh>(null); const cRef = useRef<THREE.InstancedMesh>(null);
@@ -131,20 +131,20 @@ function Scenery() {
 
     const pal = ["#e8a87c", "#d4766a", "#f1d98a", "#8fb8c9", "#c98fb0", "#f2efe6", "#9cc59a"];
     let i = 0;
-    for (let s = -40; s < TRACK_LENGTH + 100; s += 9) {
-      const z = zoneAt(s);
+    for (let s = -40; s < g.trackLength + 100; s += 9) {
+      const world = worldAt(s, g.level); const z = world === "city" ? zoneAt(s) : 2;
       for (const side of [-1, 1]) {
         i++;
         const r = seeded(i);
         if (z === 0 || z === 1 || z === 4) {
           const w = 7 + r * 3; const h = (z === 4 ? 12 : 7) + seeded(i + 3) * 7;
-          builds.push([side * (z === 4 ? 24 : 25 + r * 3), height(s) + h / 2, -s, w, h, pal[Math.floor(seeded(i + 7) * pal.length)] ?? "linen"]);
-        } else if (r > 0.25) trees.push([side * (11 + r * 10), height(s), -s]);
+          builds.push([side * (z === 4 ? 24 : 25 + r * 3), height(s, g.level) + h / 2, -s, w, h, pal[Math.floor(seeded(i + 7) * pal.length)] ?? "linen"]);
+        } else if (r > 0.25) trees.push([side * (11 + r * 10), height(s, g.level), -s]);
       }
 
     }
     return { builds, trees };
-  }, []);
+  }, [g.level]);
   useEffect(() => {
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), c = new THREE.Color();
     data.builds.forEach(([x, y, z, w, h, col], i) => { m.compose(new THREE.Vector3(x, y, z), q, new THREE.Vector3(w, h, 8)); bRef.current?.setMatrixAt(i, m); bRef.current?.setColorAt(i, c.set(col)); });
@@ -161,14 +161,14 @@ function Scenery() {
       <instancedMesh ref={bRef} args={[undefined, undefined, data.builds.length]} castShadow receiveShadow><boxGeometry /><meshStandardMaterial map={facadeMap} roughness={0.85} /></instancedMesh>
       <instancedMesh ref={tRef} args={[undefined, undefined, data.trees.length]}><cylinderGeometry args={[0.2, 0.3, 3]} /><meshStandardMaterial color="#6b4a2f" /></instancedMesh>
       <instancedMesh ref={cRef} args={[undefined, undefined, data.trees.length]} castShadow><icosahedronGeometry args={[1, 2]} /><meshStandardMaterial roughness={0.9} /></instancedMesh>
-      <RoadPaint />
-      <Landmarks />
+      <RoadPaint g={g} />
+      <Landmarks g={g} />
     </>
   );
 }
 
-function Arch({ s, color, label }: { s: number; color: string; label: string }) {
-  const h = height(s);
+function Arch({ s, color, label, g }: { s: number; color: string; label: string; g: Game }) {
+  const h = height(s, g.level);
   return (
     <group position={[0, h, -s]}>
       {[-8, 8].map((x) => <mesh key={x} position={[x, 3.5, 0]} castShadow><boxGeometry args={[1.4, 7, 1.4]} /><meshStandardMaterial color="#8c8374" /></mesh>)}
@@ -179,26 +179,26 @@ function Arch({ s, color, label }: { s: number; color: string; label: string }) 
   );
 }
 
-function Landmarks() {
-  const fs = 900, fh = height(fs);
+function Landmarks({ g }: { g: Game }) {
+  const fs = 900, fh = height(fs, g.level);
   return (
     <>
-      <group position={[-15, fh, -fs]}>
+      <group visible={g.level === "city" || g.level === "all"} position={[-15, fh, -fs]}>
         <mesh position={[0, 0.4, 0]}><cylinderGeometry args={[5, 5.4, 0.8, 24]} /><meshStandardMaterial color="#d9d2c3" /></mesh>
         <mesh position={[0, 0.82, 0]}><cylinderGeometry args={[4.4, 4.4, 0.05, 24]} /><meshStandardMaterial color="#4aa3c7" metalness={0.2} roughness={0.15} /></mesh>
         <mesh position={[0, 2, 0]}><cylinderGeometry args={[0.5, 0.8, 2.4]} /><meshStandardMaterial color="#d9d2c3" /></mesh>
         <mesh position={[0, 3.3, 0]}><sphereGeometry args={[0.9, 12, 8]} /><meshStandardMaterial color="#9fd8ef" transparent opacity={0.7} /></mesh>
       </group>
-      <Arch s={1800} color="#2f6b3c" label="zoo" />
+      <Arch g={g} s={g.level === "all" ? 3000 : g.level === "zoo" ? 40 : 1800} color="#2f6b3c" label="zoo" />
       {[-1, 1].map((sd) => [0, 1, 2].map((k) => (
-        <group key={`${sd}${k}`} position={[sd * (12 + k * 3), height(1790 - k * 4), -(1790 - k * 4)]}>
+        <group key={`${sd}${k}`} position={[sd * (12 + k * 3), height(1790 - k * 4, g.level), -(1790 - k * 4)]}>
           <mesh position={[0, 3, 0]}><cylinderGeometry args={[0.15, 0.15, 6]} /><meshStandardMaterial color="#e0b04a" /></mesh>
           <mesh position={[0, 6.2, 0.4]}><boxGeometry args={[0.6, 0.8, 1.2]} /><meshStandardMaterial color="#e0b04a" /></mesh>
         </group>
       )))}
-      <Arch s={TRACK_LENGTH} color="#d8392b" label="finish" />
+      <Arch g={g} s={g.trackLength} color="#d8392b" label="finish" />
       {Array.from({ length: 8 }).map((_, i) => (
-        <mesh key={i} position={[-8 + i * 2.3, height(TRACK_LENGTH) + 0.03, -TRACK_LENGTH]}><boxGeometry args={[1.15, 0.02, 1.2]} /><meshStandardMaterial color={i % 2 ? "#111" : "#fafafa"} /></mesh>
+        <mesh key={i} position={[-8 + i * 2.3, height(g.trackLength, g.level) + 0.03, -g.trackLength]}><boxGeometry args={[1.15, 0.02, 1.2]} /><meshStandardMaterial color={i % 2 ? "#111" : "#fafafa"} /></mesh>
       ))}
     </>
   );
@@ -253,7 +253,7 @@ function Targets({ g }: { g: Game }) {
     });
   });
   return <>{g.targets.map((t, i) => (
-    <group key={t.id} position={[t.side * TARGET_X, height(t.s), -t.s]}>
+    <group key={t.id} position={[t.side * TARGET_X, height(t.s, g.level), -t.s]}>
       <TargetModel t={t} />
       <mesh position={[0, 0.06, 0]} rotation={[-Math.PI / 2, 0, 0]}>
         <ringGeometry args={[1.3, 1.7, 32]} />
@@ -269,8 +269,8 @@ function Rider({ g }: { g: Game }) {
   const parcel = useRef<THREE.Mesh>(null);
   useFrame(() => {
     if (!root.current) return;
-    root.current.position.set(g.x, height(g.s) + g.y, -g.s);
-    root.current.rotation.set(Math.atan(slope(g.s)), -g.vx * 0.035, g.lean);
+    root.current.position.set(g.x, height(g.s, g.level) + g.y, -g.s);
+    root.current.rotation.set(Math.atan(slope(g.s, g.level)), -g.vx * 0.035, g.lean);
     const p = parcel.current;
     if (!p) return;
     const k = g.lastToss ? (g.time - g.lastToss.t) / 0.45 : 2;
@@ -296,9 +296,9 @@ function Stepper({ g, onReady }: { g: Game; onReady: () => void }) {
     step(g, input, dt);
     for (const s of g.sounds) play(s); g.sounds.length = 0;
     updateAudio(g.v * 3.6, input.up || g.boostTime > 0, dt, g.phase === "run");
-    const h = height(g.s); const sl = slope(g.s);
+    const h = height(g.s, g.level); const sl = slope(g.s, g.level);
     const back = 4.2 + g.heat * 0.7; const up = 2.35 + Math.min(0, sl) * 1.5;
-    const want = new THREE.Vector3(g.x * 0.75, height(g.s - back) + g.y * 0.6 + up, -(g.s - back));
+    const want = new THREE.Vector3(g.x * 0.75, height(g.s - back, g.level) + g.y * 0.6 + up, -(g.s - back));
     if (g.phase === "start") { want.set(3 + Math.sin(g.time) * 2, h + 3, -g.s + 6); }
     pos.lerp(want, first.current ? 1 : 1 - Math.exp(-7 * dt));
     // Track travel immediately: forward lag would leave the rider tiny at sprint speed.
@@ -307,7 +307,7 @@ function Stepper({ g, onReady }: { g: Game; onReady: () => void }) {
     camera.position.copy(pos);
     if (g.shake > 0) camera.position.add(new THREE.Vector3((Math.random() - 0.5) * g.shake * 0.4, (Math.random() - 0.5) * g.shake * 0.4, 0));
     const ahead = g.s + 14;
-    look.set(g.x * 0.9, height(ahead) + 1.0, -ahead);
+    look.set(g.x * 0.9, height(ahead, g.level) + 1.0, -ahead);
     camera.lookAt(look);
     camera.rotateZ(g.lean * 0.35);
     const fov = 64 + g.heat * 18 + (g.boostTime > 0 ? 7 : 0);
@@ -325,7 +325,7 @@ function AssetsReady({ onReady }: { onReady: () => void }) {
 
 function SunFollow({ g }: { g: Game }) {
   const l = useRef<THREE.DirectionalLight>(null);
-  useFrame(() => { const light = l.current; if (!light) return; const h = height(g.s); light.position.set(g.x - 30, h + 45, -g.s + 30); light.target.position.set(g.x, h, -g.s - 15); light.target.updateMatrixWorld(); });
+  useFrame(() => { const light = l.current; if (!light) return; const h = height(g.s, g.level); light.position.set(g.x - 30, h + 45, -g.s + 30); light.target.position.set(g.x, h, -g.s - 15); light.target.updateMatrixWorld(); });
   return <directionalLight ref={l} intensity={3.2} color="#fff1d6" castShadow shadow-mapSize={[2048, 2048]} shadow-bias={-0.0002} shadow-normalBias={0.025} shadow-camera-left={-25} shadow-camera-right={25} shadow-camera-top={30} shadow-camera-bottom={-20} />;
 }
 
@@ -340,7 +340,7 @@ export function GameScene({ g, onReady }: { g: Game; onReady: () => void }) {
         <Lightformer intensity={2} position={[0, 5, 0]} scale={[10, 10, 1]} rotation-x={Math.PI / 2} />
         <Lightformer intensity={1} color="#ffd9a0" position={[-5, 1, -1]} rotation-y={Math.PI / 2} scale={[20, 1, 1]} />
       </Environment>
-      <Suspense fallback={null}><Ground /><Scenery /><DetailedStreet g={g} /><AssetsReady onReady={onReady} /></Suspense>
+      <Suspense fallback={null}><Ground g={g} /><Scenery g={g} /><DetailedStreet g={g} /><AssetsReady onReady={onReady} /></Suspense>
       <Targets g={g} />
       <Suspense fallback={null}><DetailedObstacles g={g} /></Suspense>
       <DeliveryBeacon g={g} />

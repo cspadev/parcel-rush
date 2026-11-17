@@ -1,6 +1,46 @@
 import { describe, it, expect } from "vitest";
-import { grade, tipFor, newGame, step, toss, SWEET, START_PACKAGES, slope, height, BOOST_DURATION, jumpVelocity, generate } from "./sim";
+import { grade, tipFor, newGame, step, toss, autoToss, worldAt, SWEET, START_PACKAGES, slope, height, BOOST_DURATION, jumpVelocity, generate } from "./sim";
 const idle = { left: false, right: false, up: false, down: false, hop: false, tossL: false, tossR: false };
+describe("single throw and selectable rides", () => {
+  it("one throw chooses the nearest forward target on either side", () => {
+    for (const side of [-1, 1] as const) {
+      const g = newGame(1); g.phase = "run"; g.x = -side * 3;
+      g.targets = [{ id: 1, s: 9, side, kind: "mailbox", delivered: false }, { id: 2, s: 12, side: side === 1 ? -1 : 1, kind: "mailbox", delivered: false }];
+      autoToss(g); expect(g.lastToss?.side).toBe(side); expect(g.targets[0]?.delivered).toBe(true); expect(g.targets[1]?.delivered).toBe(false);
+    }
+  });
+  it("auto-aim keeps timing penalties and consumes one parcel outside the 35m window", () => {
+    const g = newGame(1); g.targets = [{ id: 1, s: 36, side: -1, kind: "mailbox", delivered: false }];
+    g.x = 3; g.combo = 4; autoToss(g);
+    expect(g.lastToss?.side).toBe(1); expect(g.combo).toBe(0); expect(g.packages).toBe(13); expect(g.delivered).toBe(0);
+  });
+  it("holding the single throw action throws once and a fresh ride has independent input edges", () => {
+    for (let i = 0; i < 2; i++) {
+      const g = newGame(1); g.phase = "run"; g.obstacles = [];
+      step(g, { ...idle, toss: true }, 0.016); step(g, { ...idle, toss: true }, 0.016);
+      expect(g.packages).toBe(13);
+      step(g, idle, 0.016); step(g, { ...idle, toss: true }, 0.016); expect(g.packages).toBe(12);
+    }
+  });
+  it("Zoo and Village each have a full 3km ride with themed obstacles and destinations", () => {
+    const zoo = newGame(1, "zoo"), village = newGame(1, "village");
+    expect(zoo.trackLength).toBe(3000); expect(village.trackLength).toBe(3000);
+    expect(zoo.targets.every((t) => t.kind === "kiosk")).toBe(true);
+    expect(village.targets.every((t) => t.kind === "porch")).toBe(true);
+    expect(zoo.obstacles.some((o) => o.kind === "flamingo")).toBe(true);
+    for (const kind of ["tractor", "pickup", "barrel", "dog"]) expect(village.obstacles.some((o) => o.kind === kind)).toBe(true);
+  });
+  it("All joins City, Zoo and Village continuously over 9km with 42 parcels", () => {
+    const g = newGame(1, "all"); g.phase = "run"; g.obstacles = [];
+    expect(g.trackLength).toBe(9000); expect(g.packages).toBe(42); expect(g.targets).toHaveLength(42);
+    expect(worldAt(2999, "all")).toBe("city"); expect(worldAt(3000, "all")).toBe("zoo"); expect(worldAt(6000, "all")).toBe("village");
+    g.s = 3000; step(g, idle, 0.016); expect(g.phase).toBe("run");
+    g.s = 6000; step(g, idle, 0.016); expect(g.phase).toBe("run");
+    g.s = 9000; step(g, idle, 0.016); expect(g.phase).toBe("win");
+    expect(height(3000, "all")).toBeCloseTo(height(3000.00001, "all"), 3);
+    expect(height(6000, "all")).toBeCloseTo(height(6000.00001, "all"), 3);
+  });
+});
 describe("delivery rules", () => {
   it("green zone is a bullseye", () => { expect(grade(SWEET)).toBe("perfect"); expect(grade(SWEET + 20)).toBe("miss"); });
   it("airborne toss doubles the tip", () => { expect(tipFor("perfect", 1, 0, true)).toBe(2 * tipFor("perfect", 1, 0, false)); });

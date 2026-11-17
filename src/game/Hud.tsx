@@ -1,8 +1,8 @@
 import { cn } from "@/lib/utils";
 import { useEffect, useReducer } from "react";
-import { Package, Gauge, Star, Volume2, VolumeX, MapPin, Check, Circle, Zap } from "lucide-react";
+import { Package, Gauge, Star, Volume2, VolumeX, MapPin, Check, Circle, Zap, ArrowUp, ArrowDown, ArrowLeft, ArrowRight, MoveUp } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { type Game, ZONES, TRACK_LENGTH, SWEET, GREEN, YELLOW, START_PACKAGES, BOOST_DURATION, slope } from "./sim";
+import { type Game, SWEET, GREEN, YELLOW, BOOST_DURATION, slope, worldName } from "./sim";
 import { input } from "./input";
 import { isMuted, setMuted } from "./audio";
 import type { Input } from "./sim";
@@ -36,7 +36,7 @@ export function Hud({ g }: { g: Game }) {
   const kmh = g.v * 3.6;
   const t = upcomingDelivery(g);
   const dz = t ? t.s - g.s : 0;
-  const prog = g.s / TRACK_LENGTH;
+  const prog = g.s / g.trackLength;
   const speedBonus = kmh > 60 ? 0.8 : kmh > 40 ? 0.4 : 0;
   return (
     <div className="pointer-events-none absolute inset-0 select-none p-2 font-hud sm:p-4">
@@ -44,9 +44,9 @@ export function Hud({ g }: { g: Game }) {
       <div className="relative flex items-start justify-between gap-2">
         <div className={`${panel} w-48 p-2 text-xs sm:w-60 sm:p-2.5 sm:text-sm`}>
           <div className="flex items-center gap-1.5 font-display text-base text-primary"><MapPin className="size-4" />DELIVER THE PACKAGE</div>
-          <div className="font-bold">{t ? `${TNAME[t.kind]} · ${t.side < 0 ? "left (Q)" : "right (E)"} · ${Math.max(0, Math.round(dz))} m` : "Ride to the next drop"}</div>
-          <div className="mt-1 text-xs opacity-75">Zone {g.zone + 1}: {(ZONES[g.zone] ?? ZONES[0]).name}</div>
-          {slope(g.s) < -0.3 && <div className="mt-1 font-bold text-heat">STEEP DESCENT · {Math.round(-slope(g.s) * 100)}% GRADE</div>}
+          <div className="font-bold">{t ? `${TNAME[t.kind]} · ${t.side < 0 ? "left" : "right"} · ${Math.max(0, Math.round(dz))} m` : "Ride to the next drop"}</div>
+          <div className="mt-1 text-xs opacity-75">{worldName(g)}</div>
+          {slope(g.s, g.level) < -0.3 && <div className="mt-1 font-bold text-heat">STEEP DESCENT · {Math.round(-slope(g.s, g.level) * 100)}% GRADE</div>}
           <ul className="mt-1.5 hidden space-y-0.5 text-xs sm:block">
             <li className="flex items-center gap-1.5">{kmh >= 40 ? <Check className="size-3 text-good" /> : <Circle className="size-3" />}Stay above 40 km/h</li>
             <li className="flex items-center gap-1.5">{g.damage < 50 ? <Check className="size-3 text-good" /> : <Circle className="size-3" />}Avoid major damage</li>
@@ -64,7 +64,7 @@ export function Hud({ g }: { g: Game }) {
             </div>
           </div>
           <div className={`${panel} flex items-center gap-3 px-3 py-1.5 text-sm font-bold`}>
-            <span className="flex items-center gap-1"><Package className="size-4" />{g.packages}/{START_PACKAGES}</span>
+            <span className="flex items-center gap-1"><Package className="size-4" />{g.packages}/{g.packageCount}</span>
             <span className="text-good">${g.tips}</span>
           </div>
           <Button variant="ghost" size="icon" className="pointer-events-auto rounded-md bg-hud/80 text-hud-foreground" onClick={() => { setMuted(!isMuted()); tick(); }} aria-label="Toggle sound">
@@ -83,7 +83,7 @@ export function Hud({ g }: { g: Game }) {
       {/* timing meter */}
       {t && dz < 32 && (
         <div className={`${panel} absolute bottom-48 left-1/2 w-72 -translate-x-1/2 p-2 sm:bottom-10`}>
-          <div className="mb-1 flex justify-between text-xs font-bold"><span>{t.side < 0 ? "◀ TOSS Q" : ""}</span><span>TIMING</span><span>{t.side > 0 ? "TOSS E ▶" : ""}</span></div>
+          <div className="mb-1 flex justify-between text-xs font-bold"><span>{t.side < 0 ? "◀" : ""}</span><span>THROW · TIMING</span><span>{t.side > 0 ? "▶" : ""}</span></div>
           <div className="relative h-3 overflow-hidden rounded-full bg-miss">
             {(() => { const toX = (d: number) => `${(1 - (d + 3) / 35) * 100}%`; return (<>
               <div className="absolute inset-y-0 bg-primary" style={{ left: toX(SWEET + YELLOW), right: `calc(100% - ${toX(SWEET - YELLOW)})` }} />
@@ -106,7 +106,7 @@ export function Hud({ g }: { g: Game }) {
         <div className={cn(panel, "relative size-20 rounded-full sm:size-28")}>
           <svg viewBox="0 0 100 100" className="size-full">
             <path d="M50 92 C 30 75, 70 60, 50 45 S 35 20, 50 8" fill="none" strokeWidth="5" className="stroke-primary" strokeLinecap="round" />
-            {ZONES.map((_, i) => <circle key={i} cx={50} cy={92 - i * 21} r="2.5" className="fill-hud-foreground" />)}
+            {Array.from({ length: 5 }, (_, i) => <circle key={i} cx={50} cy={92 - i * 21} r="2.5" className="fill-hud-foreground" />)}
             <circle cx={50 + Math.sin(prog * 9) * 10} cy={92 - prog * 84} r="5" className="fill-speed stroke-hud stroke-2" />
           </svg>
         </div>
@@ -119,24 +119,27 @@ export function Hud({ g }: { g: Game }) {
   );
 }
 
-function TouchBtn({ k, label, className = "" }: { k: keyof Input; label: string; className?: string }) {
-  const on = (v: boolean) => (e: React.PointerEvent) => { e.preventDefault(); input[k] = v; };
+function TouchBtn({ k, label, children, className = "" }: { k: keyof Input; label: string; children: React.ReactNode; className?: string }) {
+  const on = (v: boolean) => (e: React.PointerEvent<HTMLButtonElement>) => {
+    e.preventDefault(); input[k] = v;
+    if (v) e.currentTarget.setPointerCapture(e.pointerId);
+  };
   return (
-    <Button variant="ghost" aria-label={label} onPointerDown={on(true)} onPointerUp={on(false)} onPointerLeave={on(false)} onPointerCancel={on(false)}
-      className={`grid size-16 touch-none place-items-center rounded-full border-2 border-hud-border bg-hud/70 p-0 font-display text-lg text-hud-foreground active:bg-primary active:text-primary-foreground ${className}`}>{label}</Button>
+    <Button variant="ghost" aria-label={label} title={label} onPointerDown={on(true)} onPointerUp={on(false)} onPointerCancel={on(false)} onLostPointerCapture={on(false)}
+      className={`grid size-16 touch-none place-items-center rounded-full border-2 border-hud-border bg-hud/70 p-0 font-display text-lg text-hud-foreground active:bg-primary active:text-primary-foreground ${className}`}>{children}</Button>
   );
 }
 
 export function TouchControls() {
   return (
-    <div className="pointer-events-auto absolute inset-x-0 bottom-0 hidden items-end justify-between p-3 pointer-coarse:flex">
-      <div className="grid grid-cols-3 gap-2">
-        <span /><TouchBtn k="up" label="W" /><span />
-        <TouchBtn k="left" label="◀" /><TouchBtn k="down" label="S" /><TouchBtn k="right" label="▶" />
+    <div className="pointer-events-auto absolute inset-x-0 bottom-0 hidden items-end justify-between gap-2 p-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] pointer-coarse:flex">
+      <div className="grid grid-cols-2 gap-1.5">
+        <TouchBtn k="up" label="Pedal"><ArrowUp /></TouchBtn><TouchBtn k="down" label="Brake"><ArrowDown /></TouchBtn>
+        <TouchBtn k="left" label="Steer left"><ArrowLeft /></TouchBtn><TouchBtn k="right" label="Steer right"><ArrowRight /></TouchBtn>
       </div>
-      <div className="grid grid-cols-2 gap-2">
-        <TouchBtn k="tossL" label="Q" /><TouchBtn k="tossR" label="E" />
-        <TouchBtn k="hop" label="HOP" /><TouchBtn k="boost" label="⚡" />
+      <div className="grid grid-cols-2 gap-1.5">
+        <TouchBtn k="toss" label="Throw package" className="col-span-2 w-full rounded-lg border-primary bg-primary text-primary-foreground"><span className="flex items-center gap-2"><Package className="size-6" />THROW</span></TouchBtn>
+        <TouchBtn k="hop" label="Jump"><MoveUp /></TouchBtn><TouchBtn k="boost" label="Sprint"><Zap /></TouchBtn>
       </div>
     </div>
   );

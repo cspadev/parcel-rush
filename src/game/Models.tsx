@@ -10,7 +10,7 @@ import apartment from "@/assets/models/apartment-block.glb.asset.json";
 import aspen from "@/assets/models/aspen.glb.asset.json";
 import decoderJs from "@/assets/decoders/basis_transcoder.js.asset.json";
 import decoderWasm from "@/assets/decoders/basis_transcoder.wasm.asset.json";
-import { height, slope, zoneAt, type Game, type Obstacle, type ObKind } from "./sim";
+import { height, slope, zoneAt, worldAt, type Game, type Obstacle, type ObKind } from "./sim";
 import sedan from "@/assets/models/family-sedan.glb.asset.json";
 import walker from "@/assets/models/casual-walker.glb.asset.json";
 import goose from "@/assets/models/goose.glb.asset.json";
@@ -21,6 +21,10 @@ import bench from "@/assets/models/park-bench.glb.asset.json";
 import banana from "@/assets/models/banana.glb.asset.json";
 import mower from "@/assets/models/mower.glb.asset.json";
 import sprinkler from "@/assets/models/sprinkler.glb.asset.json";
+import tractor from "@/assets/models/farm-tractor.glb.asset.json";
+import pickup from "@/assets/models/pickup-truck.glb.asset.json";
+import barrel from "@/assets/models/wooden-barrel.glb.asset.json";
+import barn from "@/assets/models/hay-barn.glb.asset.json";
 import apple from "@/assets/models/red-apple.glb.asset.json";
 
 const decoders = new WeakMap<THREE.WebGLRenderer, KTX2Loader>();
@@ -159,9 +163,9 @@ function StreetModel({ source, index, g, tree }: { source: THREE.Object3D; index
     const side = index % 2 ? -1 : 1;
     const spacing = tree ? 22 : 32;
     const s = (Math.floor(g.s / spacing) - 1 + Math.floor(index / 2)) * spacing;
-    const zone = zoneAt(s);
-    root.current.visible = tree || zone === 0 || zone === 1 || zone === 4;
-    root.current.position.set(side * (tree ? 10.5 : 19), height(s), -s);
+    const zone = zoneAt(s); const world = worldAt(s, g.level);
+    root.current.visible = tree || (world === "village") || (world === "city" && (zone === 0 || zone === 1 || zone === 4));
+    root.current.position.set(side * (tree ? 10.5 : 19), height(s, g.level), -s);
     root.current.rotation.y = tree ? index * 1.73 : side * Math.PI / 2;
   });
   return <group ref={root}><primitive object={model} /></group>;
@@ -169,15 +173,19 @@ function StreetModel({ source, index, g, tree }: { source: THREE.Object3D; index
 
 export function DetailedStreet({ g }: { g: Game }) {
   const building = useModel(apartment.url);
+  const farm = useModel(barn.url);
   const tree = useModel(aspen.url);
   return <>
-    {Array.from({ length: 12 }, (_, i) => <StreetModel key={`b${i}`} source={building} index={i} g={g} tree={false} />)}
+    {Array.from({ length: 12 }, (_, i) => <StreetModel key={`b${i}`} source={worldAt(g.s, g.level) === "village" ? farm : building} index={i} g={g} tree={false} />)}
     {Array.from({ length: 20 }, (_, i) => <StreetModel key={`t${i}`} source={tree} index={i} g={g} tree />)}
   </>;
 }
 
 const obstacleAssets: Record<Exclude<ObKind, "curb" | "stream" | "gravel">, { url: string; height: number }> = {
   car: { url: sedan.url, height: 1.24 },
+  tractor: { url: tractor.url, height: 2.6 },
+  pickup: { url: pickup.url, height: 1.65 },
+  barrel: { url: barrel.url, height: 0.9 },
   pedestrian: { url: walker.url, height: 1.8 },
   goose: { url: goose.url, height: 0.92 },
   flamingo: { url: flamingo.url, height: 1.65 },
@@ -215,9 +223,10 @@ function ObstacleInstance({ o, g }: { o: Obstacle; g: Game }) {
     const ahead = o.s - g.s;
     r.visible = ahead < 180 && ahead > -20;
     const surface = o.kind === "stream" || o.kind === "gravel";
-    const facing = o.kind === "car" ? (o.vx ? Math.sign(o.vx) * Math.PI / 2 : 0) : o.vx ? Math.sign(o.vx) * Math.PI / 2 : Math.PI;
-    r.position.set(o.x, height(o.s) + (o.hit && !surface ? 0.6 : 0), -o.s);
-    r.rotation.set(o.kind === "car" && !o.vx ? Math.atan(slope(o.s)) : 0, surface ? 0 : facing, o.hit && !surface ? Math.min(1.6, g.time % 3) : 0);
+    const vehicle = o.kind === "car" || o.kind === "tractor" || o.kind === "pickup";
+    const facing = vehicle ? (o.vx ? Math.sign(o.vx) * Math.PI / 2 : 0) : o.vx ? Math.sign(o.vx) * Math.PI / 2 : Math.PI;
+    r.position.set(o.x, height(o.s, g.level) + (o.hit && !surface ? 0.6 : 0), -o.s);
+    r.rotation.set(vehicle && !o.vx ? Math.atan(slope(o.s, g.level)) : 0, surface ? 0 : facing, o.hit && !surface ? Math.min(1.6, g.time % 3) : 0);
   });
   return <group ref={root}>
     {o.kind === "stream" || o.kind === "gravel" ? <SurfaceHazard o={o} g={g} /> : o.kind === "curb" ? <mesh position={[0, 0.15, 0]} castShadow receiveShadow><boxGeometry args={[4.5, 0.3, 0.6]} /><meshStandardMaterial color="silver" roughness={0.95} /></mesh> : <ImportedObstacle o={o} g={g} />}
@@ -242,7 +251,7 @@ function SurfaceHazard({ o, g }: { o: Obstacle; g: Game }) {
   }, [o.id, o.kind]);
   useEffect(() => () => texture.dispose(), [texture]);
   useFrame(() => { if (o.kind === "stream") texture.offset.x = g.time * 0.12; });
-  return <group rotation-x={Math.atan(slope(o.s))}>
+  return <group rotation-x={Math.atan(slope(o.s, g.level))}>
     <mesh ref={water} position={[0, 0.025, 0]} rotation-x={-Math.PI / 2} receiveShadow>
       <planeGeometry args={[o.w, o.d]} />
       <meshStandardMaterial map={texture} roughness={o.kind === "stream" ? 0.15 : 0.95} metalness={o.kind === "stream" ? 0.25 : 0} polygonOffset polygonOffsetFactor={-3} />
