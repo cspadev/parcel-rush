@@ -19,6 +19,8 @@ const ZONE_COL = [
   { road: "#9a7346", side: "#a8875a", grass: "#5d9a3c" },
   { road: "#b49a8a", side: "#cdb59c", grass: "#86a94b" },
   { road: "#4d4a52", side: "#7a6f66", grass: "#5a6b40" },
+  { road: "#c2a06a", side: "#a88a5c", grass: "#5f9a3a" }, // zoo sandy path
+  { road: "#7a5a38", side: "#8d7a4e", grass: "#7f9a3e" }, // village dirt track
 ];
 
 function noiseTexture() {
@@ -42,7 +44,7 @@ function Ground({ g: game }: { g: Game }) {
     const c = new THREE.Color();
     let rows = 0;
     for (let s = -60; s <= game.trackLength + 120; s += 3) {
-      const world = worldAt(s, game.level); const z = world === "zoo" ? 2 : world === "village" ? 3 : zoneAt(s); const h = height(s, game.level);
+      const world = worldAt(s, game.level); const z = world === "zoo" ? 5 : world === "village" ? 6 : zoneAt(s); const h = height(s, game.level);
       xs.forEach((x, i) => {
         const edge = Math.abs(x) > 9 ? 0.6 : 0;
         pos.push(x, h + edge - (band[i] === "road" ? 0.02 : 0), -s);
