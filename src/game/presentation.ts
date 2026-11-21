@@ -1,4 +1,4 @@
-import { height, type Game, type LevelId } from "./sim";
+import { height, ASSIST_BEHIND, type Game, type LevelId } from "./sim";
 
 // Match the road's three-metre tessellation exactly, even across a crest.
 export function roadSurfaceHeight(s: number, level: LevelId = "city") {
@@ -9,6 +9,6 @@ export function roadSurfaceHeight(s: number, level: LevelId = "city") {
 
 export function upcomingDelivery(g: Game) {
   return g.targets
-    .filter((t) => !t.delivered && t.s - g.s >= -3 && t.s - g.s <= 180)
+    .filter((t) => !t.delivered && t.s - g.s >= -ASSIST_BEHIND && t.s - g.s <= 180)
     .sort((a, b) => a.s - b.s)[0] ?? null;
 }

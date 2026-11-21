@@ -2,9 +2,9 @@ import { useMemo, useRef, useEffect, Suspense } from "react";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { Environment, Html, Lightformer, useTexture } from "@react-three/drei";
 import * as THREE from "three";
-import { height, slope, step, TRACK_LENGTH, TARGET_X, SWEET, GREEN, YELLOW, zoneAt, type Game, type Obstacle, type Target, worldAt } from "./sim";
+import { height, slope, step, TRACK_LENGTH, TARGET_X, SWEET, GREEN, YELLOW, zoneAt, type Game, type Obstacle, type Target, worldAt, assistedDelivery } from "./sim";
 import { input } from "./input";
-import { DetailedCyclist, DetailedStreet, DetailedObstacles } from "./Models";
+import { DetailedCyclist, DetailedStreet, DetailedObstacles, ZooHabitats } from "./Models";
 import facade from "@/assets/stone-facade.jpg";
 import asphalt from "@/assets/textures/asphalt-Diffuse.jpg.asset.json";
 import asphaltNormal from "@/assets/textures/asphalt-nor_gl.jpg.asset.json";
@@ -106,11 +106,12 @@ function DeliveryBeacon({ g }: { g: Game }) {
   const target = upcomingDelivery(g);
   if (!target || g.phase !== "run") return null;
   const distance = Math.max(0, Math.round(target.s - g.s));
+  const ready = assistedDelivery(g)?.id === target.id;
   return <group position={[target.side * TARGET_X, height(target.s, g.level), -target.s]}>
     <Html position={[0, 4.2, 0]} center zIndexRange={[20, 0]} style={{ pointerEvents: "none" }}>
       <div className="flex flex-col items-center whitespace-nowrap font-hud text-hud-foreground">
-        <div className="rounded-md border-2 border-primary bg-hud/95 px-2 py-1 text-center shadow-hud">
-          <div className="font-bold text-primary">{target.side < 0 ? "◀ THROW" : "THROW ▶"} · {distance} m</div>
+        <div className={`rounded-md border-2 bg-hud/95 px-3 py-2 text-center shadow-hud ${ready ? "border-good" : "border-primary"}`}>
+          <div className={`text-lg font-bold ${ready ? "text-good" : "text-primary"}`}>{ready ? "THROW NOW" : `${target.side < 0 ? "◀" : "▶"} DROP-OFF`} · {distance} m</div>
           <div className="text-xs">{target.kind === "mailbox" ? "MAILBOX" : target.kind === "kiosk" ? "ZOO KIOSK" : "PORCH"}</div>
         </div>
         <div className="h-7 w-0.5 bg-primary" />
@@ -118,6 +119,18 @@ function DeliveryBeacon({ g }: { g: Game }) {
       </div>
     </Html>
   </group>;
+}
+
+function RefillStops({ g }: { g: Game }) {
+  const [, refresh] = useState(0);
+  useEffect(() => { const id = setInterval(() => refresh((n) => n + 1), 150); return () => clearInterval(id); }, []);
+  return <>{g.refills.filter((r) => r.s - g.s < 180 && r.s - g.s > -20).map((r) => <group key={r.s} position={[0, height(r.s, g.level), -r.s]}>
+    {[-7, 7].map((x) => <mesh key={x} position={[x, 2.6, 0]} castShadow><cylinderGeometry args={[0.12, 0.15, 5.2, 8]} /><meshStandardMaterial color="steelblue" metalness={0.5} roughness={0.4} /></mesh>)}
+    <mesh position={[0, 5.1, 0]}><boxGeometry args={[14.4, 0.6, 0.4]} /><meshStandardMaterial color="steelblue" roughness={0.6} /></mesh>
+    <mesh position={[0, 0.035, 0]} rotation={[-Math.PI / 2, 0, 0]}><planeGeometry args={[12.4, 1.5]} /><meshStandardMaterial color="skyblue" transparent opacity={r.collected ? 0.2 : 0.65} polygonOffset polygonOffsetFactor={-4} /></mesh>
+    <Html position={[0, 5.5, 0]} center zIndexRange={[15, 0]}><div className="whitespace-nowrap rounded-md border border-speed bg-hud/95 px-3 py-1 font-hud font-bold text-speed">{r.collected ? "RESTOCKED ✓" : "📦 PARCEL REFILL"}</div></Html>
+    {[-1, 1].map((side) => <group key={side} position={[side * 8, 0, 0]}>{[0, 1, 2].map((i) => <mesh key={i} position={[i % 2 * 0.65, 0.3 + Math.floor(i / 2) * 0.6, 0]} castShadow><boxGeometry args={[0.6, 0.6, 0.6]} /><meshStandardMaterial color="burlywood" roughness={0.9} /></mesh>)}</group>)}
+  </group>)}</>;
 }
 
 function seeded(n: number) { const x = Math.sin(n * 127.1) * 43758.5453; return x - Math.floor(x); }
@@ -192,12 +205,6 @@ function Landmarks({ g }: { g: Game }) {
         <mesh position={[0, 3.3, 0]}><sphereGeometry args={[0.9, 12, 8]} /><meshStandardMaterial color="#9fd8ef" transparent opacity={0.7} /></mesh>
       </group>
       <Arch g={g} s={g.level === "all" ? 3000 : g.level === "zoo" ? 40 : 1800} color="#2f6b3c" label="zoo" />
-      {[-1, 1].map((sd) => [0, 1, 2].map((k) => (
-        <group key={`${sd}${k}`} position={[sd * (12 + k * 3), height(1790 - k * 4, g.level), -(1790 - k * 4)]}>
-          <mesh position={[0, 3, 0]}><cylinderGeometry args={[0.15, 0.15, 6]} /><meshStandardMaterial color="#e0b04a" /></mesh>
-          <mesh position={[0, 6.2, 0.4]}><boxGeometry args={[0.6, 0.8, 1.2]} /><meshStandardMaterial color="#e0b04a" /></mesh>
-        </group>
-      )))}
       <Arch g={g} s={g.trackLength} color="#d8392b" label="finish" />
       {Array.from({ length: 8 }).map((_, i) => (
         <mesh key={i} position={[-8 + i * 2.3, height(g.trackLength, g.level) + 0.03, -g.trackLength]}><boxGeometry args={[1.15, 0.02, 1.2]} /><meshStandardMaterial color={i % 2 ? "#111" : "#fafafa"} /></mesh>
@@ -346,6 +353,8 @@ export function GameScene({ g, onReady }: { g: Game; onReady: () => void }) {
       <Targets g={g} />
       <Suspense fallback={null}><DetailedObstacles g={g} /></Suspense>
       <DeliveryBeacon g={g} />
+      <RefillStops g={g} />
+      <ZooHabitats g={g} />
       <Rider g={g} />
       <Stepper g={g} onReady={() => undefined} />
     </Canvas>

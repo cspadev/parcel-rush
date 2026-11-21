@@ -21,3 +21,8 @@
 - [x] Add City, Zoo, Village and All selections, with All joining the worlds continuously.
 - [x] Add countryside models and distinct zoo/village road surfaces and scenery.
 - [ ] Verify selection, throwing, continuous transitions and phone layout.
+
+# Zoo habitats and approachable deliveries
+- [ ] Add fenced elephant and giraffe habitats along the zoo route.
+- [ ] Add visible automatic parcel refill stops.
+- [ ] Make one-button throws forgiving and verify delivery/refill rules plus desktop/phone play.

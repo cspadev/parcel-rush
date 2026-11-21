@@ -9,14 +9,15 @@ describe("single throw and selectable rides", () => {
       autoToss(g); expect(g.lastToss?.side).toBe(side); expect(g.targets[0]?.delivered).toBe(true); expect(g.targets[1]?.delivered).toBe(false);
     }
   });
-  it("auto-aim keeps timing penalties and consumes one parcel outside the 35m window", () => {
+  it("one-button throwing saves parcels when no drop-off is in range", () => {
     const g = newGame(1); g.targets = [{ id: 1, s: 36, side: -1, kind: "mailbox", delivered: false }];
     g.x = 3; g.combo = 4; autoToss(g);
-    expect(g.lastToss?.side).toBe(1); expect(g.combo).toBe(0); expect(g.packages).toBe(13); expect(g.delivered).toBe(0);
+    expect(g.lastToss).toBe(null); expect(g.combo).toBe(4); expect(g.packages).toBe(14); expect(g.delivered).toBe(0);
   });
   it("holding the single throw action throws once and a fresh ride has independent input edges", () => {
     for (let i = 0; i < 2; i++) {
       const g = newGame(1); g.phase = "run"; g.obstacles = [];
+      g.targets = [{ id: 1, s: 9, side: 1, kind: "mailbox", delivered: false }, { id: 2, s: 12, side: -1, kind: "mailbox", delivered: false }];
       step(g, { ...idle, toss: true }, 0.016); step(g, { ...idle, toss: true }, 0.016);
       expect(g.packages).toBe(13);
       step(g, idle, 0.016); step(g, { ...idle, toss: true }, 0.016); expect(g.packages).toBe(12);
@@ -42,6 +43,20 @@ describe("single throw and selectable rides", () => {
   });
 });
 describe("delivery rules", () => {
+  it("assisted throws reach both sides from 35m ahead to 8m behind, without making them perfect", () => {
+    for (const distance of [-8, 0, 25, 35]) {
+      const g = newGame(1); g.s = 100;
+      g.targets = [{ id: 1, s: g.s + distance, side: -1, kind: "mailbox", delivered: false }];
+      autoToss(g); expect(g.delivered).toBe(1); expect(g.perfect).toBe(0); expect(g.packages).toBe(13);
+    }
+  });
+  it("refill gates restore all parcels across the road once, including high-speed crossings", () => {
+    const g = newGame(1); g.phase = "run"; g.s = 599; g.v = 40; g.x = -6; g.packages = 0; g.obstacles = [];
+    step(g, idle, 0.05); expect(g.packages).toBe(14); expect(g.refills[0]?.collected).toBe(true);
+    g.packages = 3; step(g, idle, 0.05); expect(g.packages).toBe(3);
+    expect(g.refills.map((r) => r.s)).toEqual([600, 1200, 1800, 2400]);
+    expect(newGame(1, "all").refills).toHaveLength(14);
+  });
   it("green zone is a bullseye", () => { expect(grade(SWEET)).toBe("perfect"); expect(grade(SWEET + 20)).toBe("miss"); });
   it("airborne toss doubles the tip", () => { expect(tipFor("perfect", 1, 0, true)).toBe(2 * tipFor("perfect", 1, 0, false)); });
   it("mistimed toss resets combo and uses a parcel", () => {

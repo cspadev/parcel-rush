@@ -38,4 +38,6 @@ use the editor.
 - Solve rider legs against the cloned bicycle's actual pedal transforms and explicitly level foot bones; imported rest-pose foot rotations must not follow calf bend.
 - Surface hazards share obstacle dimensions and height/slope sampling with collision rules; a jump recharge is awarded only after a cleared obstacle's rear edge and at most once per obstacle.
 - Level selection, world lookup, route length and height profiles live in sim.ts; pass the game's level to all terrain sampling so continuous-world transitions share the simulation's road.
-- Input edge state belongs to each Game instance; smart throwing selects a forward target without changing delivery grading, and F leaves Space reserved for jumping.
+- Input edge state belongs to each Game instance; F/touch throwing assists nearby destinations without wasting unmatched parcels, while manual Q/E keeps precision grading and Space stays jump.
+- Parcel refill gates live in the simulation and collect once on crossing across all road lanes, so high-speed riders cannot skip the refill between frames.
+- Zoo habitats are presentation-only roadside exhibits with normalized CC0 animals and individually suspended loading; only nearby exhibits mount to bound mobile geometry.

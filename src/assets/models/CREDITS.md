@@ -12,3 +12,5 @@
 - Petrol Push Mower: https://3dassets.dev/assets/lawn-mowing-simulator-kit-basic-petrol-push-mower-3126b653 — CC0 1.0 Universal; stylized equipment asset.
 - Lawn Sprinkler: https://3dassets.dev/assets/lawn-mowing-simulator-kit-lawn-sprinkler-b1997f0e — CC0 1.0 Universal; stylized equipment asset.
 - Farm Tractor, Pickup Truck, Wooden Barrel, Hay Barn: https://tevy.dev/models.json — CC0-1.0 verified in model metadata; detailed LOD1.
+- African Elephant Bull: https://3dassets.dev/assets/exotic-wildlife-hd-african-elephant-bull-29d8c02f — CC0 1.0 Universal; static realistic model.
+- Reticulated Giraffe: https://3dassets.dev/assets/exotic-wildlife-hd-reticulated-giraffe-7a2678a4 — CC0 1.0 Universal; static realistic model.

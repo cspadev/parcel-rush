@@ -2,7 +2,7 @@ import { cn } from "@/lib/utils";
 import { useEffect, useReducer } from "react";
 import { Package, Gauge, Star, Volume2, VolumeX, MapPin, Check, Circle, Zap, ArrowUp, ArrowDown, ArrowLeft, ArrowRight, MoveUp } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { type Game, SWEET, GREEN, YELLOW, BOOST_DURATION, slope, worldName } from "./sim";
+import { type Game, SWEET, GREEN, YELLOW, BOOST_DURATION, slope, worldName, assistedDelivery } from "./sim";
 import { input } from "./input";
 import { isMuted, setMuted } from "./audio";
 import type { Input } from "./sim";
@@ -38,6 +38,8 @@ export function Hud({ g }: { g: Game }) {
   const dz = t ? t.s - g.s : 0;
   const prog = g.s / g.trackLength;
   const speedBonus = kmh > 60 ? 0.8 : kmh > 40 ? 0.4 : 0;
+  const inRange = assistedDelivery(g);
+  const refill = g.refills.find((r) => !r.collected);
   return (
     <div className="pointer-events-none absolute inset-0 select-none p-2 font-hud sm:p-4">
       <div className="speed-lines absolute inset-0" style={{ opacity: Math.max(0, g.heat * 0.9 - 0.1) }} />
@@ -67,6 +69,7 @@ export function Hud({ g }: { g: Game }) {
             <span className="flex items-center gap-1"><Package className="size-4" />{g.packages}/{g.packageCount}</span>
             <span className="text-good">${g.tips}</span>
           </div>
+          {refill && <div className="rounded-md bg-hud/85 px-2 py-1 text-xs font-bold text-speed">REFILL · {Math.max(0, Math.round(refill.s - g.s))} m</div>}
           <Button variant="ghost" size="icon" className="pointer-events-auto rounded-md bg-hud/80 text-hud-foreground" onClick={() => { setMuted(!isMuted()); tick(); }} aria-label="Toggle sound">
             {isMuted() ? <VolumeX className="size-4" /> : <Volume2 className="size-4" />}
           </Button>
@@ -81,9 +84,9 @@ export function Hud({ g }: { g: Game }) {
       </div>
 
       {/* timing meter */}
-      {t && dz < 32 && (
+      {t && dz <= 35 && (
         <div className={`${panel} absolute bottom-48 left-1/2 w-72 -translate-x-1/2 p-2 sm:bottom-10`}>
-          <div className="mb-1 flex justify-between text-xs font-bold"><span>{t.side < 0 ? "◀" : ""}</span><span>THROW · TIMING</span><span>{t.side > 0 ? "▶" : ""}</span></div>
+          <div className="mb-1 flex justify-between text-xs font-bold text-good"><span>{t.side < 0 ? "◀" : ""}</span><span>{inRange ? "THROW NOW" : "NEXT DROP-OFF"}</span><span>{t.side > 0 ? "▶" : ""}</span></div>
           <div className="relative h-3 overflow-hidden rounded-full bg-miss">
             {(() => { const toX = (d: number) => `${(1 - (d + 3) / 35) * 100}%`; return (<>
               <div className="absolute inset-y-0 bg-primary" style={{ left: toX(SWEET + YELLOW), right: `calc(100% - ${toX(SWEET - YELLOW)})` }} />

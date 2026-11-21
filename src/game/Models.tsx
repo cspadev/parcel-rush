@@ -1,5 +1,5 @@
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
-import { useGLTF } from "@react-three/drei";
+import { Html, useGLTF } from "@react-three/drei";
 import { useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
 import { KTX2Loader } from "three-stdlib";
@@ -26,6 +26,8 @@ import pickup from "@/assets/models/pickup-truck.glb.asset.json";
 import barrel from "@/assets/models/wooden-barrel.glb.asset.json";
 import barn from "@/assets/models/hay-barn.glb.asset.json";
 import apple from "@/assets/models/red-apple.glb.asset.json";
+import elephant from "@/assets/models/elephant.glb.asset.json";
+import giraffe from "@/assets/models/giraffe.glb.asset.json";
 
 const decoders = new WeakMap<THREE.WebGLRenderer, KTX2Loader>();
 function useModelAsset(url: string) {
@@ -165,7 +167,7 @@ function StreetModel({ source, index, g, tree }: { source: THREE.Object3D; index
     const s = (Math.floor(g.s / spacing) - 1 + Math.floor(index / 2)) * spacing;
     const zone = zoneAt(s); const world = worldAt(s, g.level);
     root.current.visible = tree || (world === "village") || (world === "city" && (zone === 0 || zone === 1 || zone === 4));
-    root.current.position.set(side * (tree ? 10.5 : 19), height(s, g.level), -s);
+    root.current.position.set(side * (tree ? world === "zoo" ? 27 : 10.5 : 19), height(s, g.level), -s);
     root.current.rotation.y = tree ? index * 1.73 : side * Math.PI / 2;
   });
   return <group ref={root}><primitive object={model} /></group>;
@@ -264,4 +266,55 @@ export function DetailedObstacles({ g }: { g: Game }) {
   const [, refresh] = useState(0);
   useEffect(() => { const id = setInterval(() => refresh((n) => n + 1), 200); return () => clearInterval(id); }, []);
   return <>{g.obstacles.filter((o) => o.s - g.s < 210 && o.s - g.s > -30).map((o) => <Suspense key={o.id} fallback={null}><ObstacleInstance o={o} g={g} /></Suspense>)}</>;
+}
+
+function HabitatAnimal({ giraffeHabitat }: { giraffeHabitat: boolean }) {
+  const source = useModel(giraffeHabitat ? giraffe.url : elephant.url);
+  const animal = useMemo(() => copyModel(source, giraffeHabitat ? 5.1 : 3.6), [source, giraffeHabitat]);
+  return <primitive object={animal} rotation-y={giraffeHabitat ? -0.7 : 0.9} />;
+}
+
+function Habitat({ s, side, g }: { s: number; side: number; g: Game }) {
+  const giraffeHabitat = side < 0;
+  const bars = useRef<THREE.InstancedMesh>(null);
+  const texture = useMemo(() => {
+    const canvas = document.createElement("canvas"); canvas.width = canvas.height = 128;
+    const ctx = canvas.getContext("2d");
+    if (ctx) {
+      ctx.fillStyle = "darkkhaki"; ctx.fillRect(0, 0, 128, 128);
+      for (let i = 0; i < 900; i++) { ctx.fillStyle = i % 2 ? "olivedrab" : "tan"; ctx.fillRect((Math.sin(i * 17) + 1) * 64, (Math.cos(i * 23) + 1) * 64, 2, 2); }
+    }
+    const t = new THREE.CanvasTexture(canvas); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(6, 8); return t;
+  }, []);
+  useEffect(() => () => texture.dispose(), [texture]);
+  useEffect(() => {
+    const mesh = bars.current; if (!mesh) return;
+    const matrix = new THREE.Matrix4(); let i = 0;
+    for (const x of [-6, 6]) for (let z = -10; z <= 10; z += 0.5) { matrix.makeTranslation(x, 1.8, z); mesh.setMatrixAt(i++, matrix); }
+    for (const z of [-10, 10]) for (let x = -5.5; x <= 5.5; x += 0.5) { matrix.makeTranslation(x, 1.8, z); mesh.setMatrixAt(i++, matrix); }
+    mesh.instanceMatrix.needsUpdate = true;
+  }, []);
+  return <group position={[side * 16, height(s, g.level) + 0.07, -s]} rotation-x={Math.atan(slope(s, g.level))}>
+    <mesh rotation-x={-Math.PI / 2} receiveShadow><planeGeometry args={[12, 20]} /><meshStandardMaterial map={texture} roughness={0.98} /></mesh>
+    <instancedMesh ref={bars} args={[undefined, undefined, 128]} castShadow><cylinderGeometry args={[0.035, 0.035, 3.6, 5]} /><meshStandardMaterial color="dimgray" metalness={0.65} roughness={0.45} /></instancedMesh>
+    {[-1, 1].map((edge) => <group key={edge}>
+      {[0.25, 1.8, 3.6].map((y) => <group key={y}>
+        <mesh position={[edge * 6, y, 0]}><boxGeometry args={[0.12, 0.12, 20.2]} /><meshStandardMaterial color="dimgray" metalness={0.6} roughness={0.45} /></mesh>
+        <mesh position={[0, y, edge * 10]}><boxGeometry args={[12.2, 0.12, 0.12]} /><meshStandardMaterial color="dimgray" metalness={0.6} roughness={0.45} /></mesh>
+      </group>)}
+    </group>)}
+    <Suspense fallback={null}><HabitatAnimal giraffeHabitat={giraffeHabitat} /></Suspense>
+    <mesh position={[3, 0.25, -5]} rotation-x={-Math.PI / 2}><circleGeometry args={[1.8, 24]} /><meshStandardMaterial color="cadetblue" metalness={0.2} roughness={0.2} /></mesh>
+    <mesh position={[-3, 0.8, 5]} castShadow><dodecahedronGeometry args={[1.3, 1]} /><meshStandardMaterial color="gray" roughness={0.95} /></mesh>
+    <Html position={[-side * 6, 4.1, 4]} center zIndexRange={[8, 0]}><div className="whitespace-nowrap rounded-md border border-hud-border bg-hud/90 px-2 py-1 font-hud text-xs font-bold text-hud-foreground">{giraffeHabitat ? "RETICULATED GIRAFFE" : "AFRICAN ELEPHANT"}</div></Html>
+  </group>;
+}
+
+export function ZooHabitats({ g }: { g: Game }) {
+  const [, refresh] = useState(0);
+  useEffect(() => { const id = setInterval(() => refresh((n) => n + 1), 200); return () => clearInterval(id); }, []);
+  const start = g.level === "all" ? 3000 : 0;
+  if (g.level !== "zoo" && g.level !== "all") return null;
+  const habitats = Array.from({ length: 30 }, (_, i) => ({ s: start + 60 + i * 96, side: i % 2 ? -1 : 1 }));
+  return <>{habitats.filter((h) => h.s - g.s < 170 && h.s - g.s > -30).map((h) => <Habitat key={h.s} {...h} g={g} />)}</>;
 }

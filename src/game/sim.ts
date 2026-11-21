@@ -44,6 +44,9 @@ export const STEER = 0.32; // lateral speed per m/s forward
 export const MAX_RISK = 5;
 export const BASE_TIP = 10;
 export const START_PACKAGES = 14;
+export const REFILL_INTERVAL = 600;
+export const ASSIST_AHEAD = 35;
+export const ASSIST_BEHIND = 8;
 export const BOOST_DURATION = 2.4;
 export const BOOST_COOLDOWN = 6;
 export const BOOST_ACCEL = 14;
@@ -66,6 +69,7 @@ export type SoundEvent = "toss" | "chime" | "good" | "crash" | "clang" | "shatte
 
 export interface Game {
   level: LevelId; trackLength: number; packageCount: number;
+  refills: { s: number; collected: boolean }[];
   held: { hop: boolean; tossL: boolean; tossR: boolean; toss: boolean };
   phase: "start" | "run" | "over" | "win";
   s: number; x: number; y: number; vy: number; v: number; vx: number; lean: number;
@@ -176,6 +180,7 @@ export function newGame(seed = Date.now() % 100000, level: LevelId = "city"): Ga
   const { obstacles, targets } = generate(seed, level);
   return {
     level, trackLength: trackLength(level), packageCount: targets.length,
+    refills: Array.from({ length: Math.floor((trackLength(level) - 1) / REFILL_INTERVAL) }, (_, i) => ({ s: (i + 1) * REFILL_INTERVAL, collected: false })),
     held: { hop: false, tossL: false, tossR: false, toss: false },
     phase: "start", s: 0, x: 3, y: 0, vy: 0, v: 6, vx: 0, lean: 0,
     damage: 0, packages: targets.length, tips: 0, combo: 0, risk: 1,
@@ -219,13 +224,14 @@ export function nextTarget(g: Game, side?: -1 | 1) {
   return best;
 }
 
-export function toss(g: Game, side: -1 | 1) {
+export function toss(g: Game, side: -1 | 1, assistedTarget?: Target) {
   if (g.packages <= 0) { pop(g, "OUT OF PARCELS", "bad"); return; }
   g.packages--;
   g.sounds.push("toss");
-  const t = nextTarget(g, side);
+  const t = assistedTarget ?? nextTarget(g, side);
   const airborne = g.y > 0.25;
-  const result = t ? grade(t.s - g.s) : "miss";
+  const timing = t ? grade(t.s - g.s) : "miss";
+  const result = assistedTarget && timing === "miss" ? "good" : timing;
   g.lastToss = { side, t: g.time, result };
   if (!t || result === "miss") {
     g.combo = 0;
@@ -242,8 +248,13 @@ export function toss(g: Game, side: -1 | 1) {
 }
 
 export function autoToss(g: Game) {
-  const target = g.targets.filter((t) => !t.delivered && t.s - g.s >= 0 && t.s - g.s <= 35).sort((a, b) => a.s - b.s)[0];
-  toss(g, target?.side ?? (g.vx < 0 || (g.vx === 0 && g.x < 0) ? -1 : 1));
+  const target = assistedDelivery(g);
+  if (!target) { pop(g, "NO DROP-OFF IN RANGE", "info"); return; }
+  toss(g, target.side, target);
+}
+
+export function assistedDelivery(g: Game) {
+  return g.targets.filter((t) => !t.delivered && t.s - g.s >= -ASSIST_BEHIND && t.s - g.s <= ASSIST_AHEAD).sort((a, b) => a.s - b.s)[0] ?? null;
 }
 
 export function step(g: Game, inp: Input, dtRaw: number) {
@@ -269,6 +280,14 @@ export function step(g: Game, inp: Input, dtRaw: number) {
   if (g.y > 0) a = -DRAG * g.v * g.v;
   g.v = Math.max(inp.down ? 0 : 2, g.v + a * dt);
   g.s += g.v * dt;
+  for (const refill of g.refills) {
+    if (!refill.collected && g.s >= refill.s) {
+      refill.collected = true;
+      const added = g.packageCount - g.packages;
+      g.packages = g.packageCount;
+      if (added > 0) { g.sounds.push("chime"); pop(g, `PARCEL REFILL +${added}`, "great"); }
+    }
+  }
   // lateral
   const steer = (inp.right ? 1 : 0) - (inp.left ? 1 : 0);
   const targetVx = steer * (2.5 + g.v * STEER) * (inp.down ? 0.6 : 1);
