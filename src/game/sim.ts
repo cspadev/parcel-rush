@@ -78,7 +78,7 @@ export interface Game {
   time: number; zone: number; heat: number;
   boostTime: number; boostCooldown: number; boostHeld: boolean;
   obstacles: Obstacle[]; targets: Target[]; popups: Popup[]; sounds: SoundEvent[];
-  shake: number; lastToss: { side: -1 | 1; t: number; result: string } | null;
+  shake: number; lastToss: { side: -1 | 1; t: number; result: string; flight?: { x: number; s: number; y: number; targetX: number; targetS: number } } | null;
   seed: number;
 }
 
@@ -232,7 +232,7 @@ export function toss(g: Game, side: -1 | 1, assistedTarget?: Target) {
   const airborne = g.y > 0.25;
   const timing = t ? grade(t.s - g.s) : "miss";
   const result = assistedTarget && timing === "miss" ? "good" : timing;
-  g.lastToss = { side, t: g.time, result };
+  g.lastToss = { side, t: g.time, result, flight: { x: g.x, s: g.s, y: g.y, targetX: side * TARGET_X, targetS: t && result !== "miss" ? t.s : g.s + SWEET } };
   if (!t || result === "miss") {
     g.combo = 0;
     g.sounds.push(Math.random() < 0.5 ? "shatter" : "clang");

@@ -1,4 +1,4 @@
-import { Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { Html, useGLTF } from "@react-three/drei";
 import { useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
@@ -274,7 +274,7 @@ function HabitatAnimal({ giraffeHabitat }: { giraffeHabitat: boolean }) {
   return <primitive object={animal} rotation-y={giraffeHabitat ? -0.7 : 0.9} />;
 }
 
-function Habitat({ s, side, g }: { s: number; side: number; g: Game }) {
+function Habitat({ s, side, g, portal }: { s: number; side: number; g: Game; portal: RefObject<HTMLDivElement | null> }) {
   const giraffeHabitat = side < 0;
   const bars = useRef<THREE.InstancedMesh>(null);
   const texture = useMemo(() => {
@@ -306,15 +306,15 @@ function Habitat({ s, side, g }: { s: number; side: number; g: Game }) {
     <Suspense fallback={null}><HabitatAnimal giraffeHabitat={giraffeHabitat} /></Suspense>
     <mesh position={[3, 0.25, -5]} rotation-x={-Math.PI / 2}><circleGeometry args={[1.8, 24]} /><meshStandardMaterial color="cadetblue" metalness={0.2} roughness={0.2} /></mesh>
     <mesh position={[-3, 0.8, 5]} castShadow><dodecahedronGeometry args={[1.3, 1]} /><meshStandardMaterial color="gray" roughness={0.95} /></mesh>
-    <Html position={[-side * 6, 4.1, 4]} center zIndexRange={[8, 0]}><div className="whitespace-nowrap rounded-md border border-hud-border bg-hud/90 px-2 py-1 font-hud text-xs font-bold text-hud-foreground">{giraffeHabitat ? "RETICULATED GIRAFFE" : "AFRICAN ELEPHANT"}</div></Html>
+    {g.phase === "run" && <Html {...(portal.current ? { portal: { current: portal.current } } : {})} position={[-side * 6, 4.1, 4]} center zIndexRange={[8, 0]}><div className="whitespace-nowrap rounded-md border border-hud-border bg-hud/90 px-2 py-1 font-hud text-xs font-bold text-hud-foreground">{giraffeHabitat ? "RETICULATED GIRAFFE" : "AFRICAN ELEPHANT"}</div></Html>}
   </group>;
 }
 
-export function ZooHabitats({ g }: { g: Game }) {
+export function ZooHabitats({ g, portal }: { g: Game; portal: RefObject<HTMLDivElement | null> }) {
   const [, refresh] = useState(0);
   useEffect(() => { const id = setInterval(() => refresh((n) => n + 1), 200); return () => clearInterval(id); }, []);
   const start = g.level === "all" ? 3000 : 0;
   if (g.level !== "zoo" && g.level !== "all") return null;
   const habitats = Array.from({ length: 30 }, (_, i) => ({ s: start + 60 + i * 96, side: i % 2 ? -1 : 1 }));
-  return <>{habitats.filter((h) => h.s - g.s < 170 && h.s - g.s > -30).map((h) => <Habitat key={h.s} {...h} g={g} />)}</>;
+  return <>{habitats.filter((h) => h.s - g.s < 170 && h.s - g.s > -30).map((h) => <Habitat key={h.s} {...h} g={g} portal={portal} />)}</>;
 }

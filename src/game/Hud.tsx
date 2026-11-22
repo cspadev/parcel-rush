@@ -87,11 +87,10 @@ export function Hud({ g }: { g: Game }) {
       {t && dz <= 35 && (
         <div className={`${panel} absolute bottom-48 left-1/2 w-72 -translate-x-1/2 p-2 sm:bottom-10`}>
           <div className="mb-1 flex justify-between text-xs font-bold text-good"><span>{t.side < 0 ? "◀" : ""}</span><span>{inRange ? "THROW NOW" : "NEXT DROP-OFF"}</span><span>{t.side > 0 ? "▶" : ""}</span></div>
-          <div className="relative h-3 overflow-hidden rounded-full bg-miss">
-            {(() => { const toX = (d: number) => `${(1 - (d + 3) / 35) * 100}%`; return (<>
-              <div className="absolute inset-y-0 bg-primary" style={{ left: toX(SWEET + YELLOW), right: `calc(100% - ${toX(SWEET - YELLOW)})` }} />
+          <div className="relative h-3 overflow-hidden rounded-full bg-primary">
+            {(() => { const toX = (d: number) => `${(1 - (d + 8) / 43) * 100}%`; return (<>
               <div className="absolute inset-y-0 bg-good" style={{ left: toX(SWEET + GREEN), right: `calc(100% - ${toX(SWEET - GREEN)})` }} />
-              <div className="absolute -top-1 h-5 w-1.5 rounded bg-hud-foreground" style={{ left: toX(Math.max(-3, Math.min(32, dz))) }} />
+              <div className="absolute -top-1 h-5 w-1.5 rounded bg-hud-foreground" style={{ left: `clamp(0%, ${toX(dz)}, calc(100% - 6px))` }} />
             </>); })()}
           </div>
           {g.y > 0.25 && <div className="mt-1 text-center text-xs font-bold text-primary">AIRBORNE — STUNT TOSS ×2</div>}

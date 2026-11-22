@@ -41,3 +41,4 @@ use the editor.
 - Input edge state belongs to each Game instance; F/touch throwing assists nearby destinations without wasting unmatched parcels, while manual Q/E keeps precision grading and Space stays jump.
 - Parcel refill gates live in the simulation and collect once on crossing across all road lanes, so high-speed riders cannot skip the refill between frames.
 - Zoo habitats are presentation-only roadside exhibits with normalized CC0 animals and individually suspended loading; only nearby exhibits mount to bound mobile geometry.
+- All 3D HTML signs use the scene's dedicated overlay portal instead of the Canvas-managed DOM, preventing label cleanup errors during world changes.

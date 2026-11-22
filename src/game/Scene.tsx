@@ -1,4 +1,4 @@
-import { useMemo, useRef, useEffect, Suspense } from "react";
+import { useMemo, useRef, useEffect, Suspense, type RefObject } from "react";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { Environment, Html, Lightformer, useTexture } from "@react-three/drei";
 import * as THREE from "three";
@@ -100,7 +100,7 @@ function RoadPaint({ g }: { g: Game }) {
   return <mesh geometry={geometry} receiveShadow><meshStandardMaterial color="ivory" roughness={0.96} polygonOffset polygonOffsetFactor={-2} polygonOffsetUnits={-2} /></mesh>;
 }
 
-function DeliveryBeacon({ g }: { g: Game }) {
+function DeliveryBeacon({ g, portal }: { g: Game; portal: RefObject<HTMLDivElement | null> }) {
   const [, refresh] = useState(0);
   useEffect(() => { const id = setInterval(() => refresh((n) => n + 1), 100); return () => clearInterval(id); }, []);
   const target = upcomingDelivery(g);
@@ -108,7 +108,7 @@ function DeliveryBeacon({ g }: { g: Game }) {
   const distance = Math.max(0, Math.round(target.s - g.s));
   const ready = assistedDelivery(g)?.id === target.id;
   return <group position={[target.side * TARGET_X, height(target.s, g.level), -target.s]}>
-    <Html position={[0, 4.2, 0]} center zIndexRange={[20, 0]} style={{ pointerEvents: "none" }}>
+    <Html {...(portal.current ? { portal: { current: portal.current } } : {})} position={[0, 4.2, 0]} center zIndexRange={[20, 0]} style={{ pointerEvents: "none" }}>
       <div className="flex flex-col items-center whitespace-nowrap font-hud text-hud-foreground">
         <div className={`rounded-md border-2 bg-hud/95 px-3 py-2 text-center shadow-hud ${ready ? "border-good" : "border-primary"}`}>
           <div className={`text-lg font-bold ${ready ? "text-good" : "text-primary"}`}>{ready ? "THROW NOW" : `${target.side < 0 ? "◀" : "▶"} DROP-OFF`} · {distance} m</div>
@@ -121,14 +121,14 @@ function DeliveryBeacon({ g }: { g: Game }) {
   </group>;
 }
 
-function RefillStops({ g }: { g: Game }) {
+function RefillStops({ g, portal }: { g: Game; portal: RefObject<HTMLDivElement | null> }) {
   const [, refresh] = useState(0);
   useEffect(() => { const id = setInterval(() => refresh((n) => n + 1), 150); return () => clearInterval(id); }, []);
   return <>{g.refills.filter((r) => r.s - g.s < 180 && r.s - g.s > -20).map((r) => <group key={r.s} position={[0, height(r.s, g.level), -r.s]}>
     {[-7, 7].map((x) => <mesh key={x} position={[x, 2.6, 0]} castShadow><cylinderGeometry args={[0.12, 0.15, 5.2, 8]} /><meshStandardMaterial color="steelblue" metalness={0.5} roughness={0.4} /></mesh>)}
     <mesh position={[0, 5.1, 0]}><boxGeometry args={[14.4, 0.6, 0.4]} /><meshStandardMaterial color="steelblue" roughness={0.6} /></mesh>
     <mesh position={[0, 0.035, 0]} rotation={[-Math.PI / 2, 0, 0]}><planeGeometry args={[12.4, 1.5]} /><meshStandardMaterial color="skyblue" transparent opacity={r.collected ? 0.2 : 0.65} polygonOffset polygonOffsetFactor={-4} /></mesh>
-    <Html position={[0, 5.5, 0]} center zIndexRange={[15, 0]}><div className="whitespace-nowrap rounded-md border border-speed bg-hud/95 px-3 py-1 font-hud font-bold text-speed">{r.collected ? "RESTOCKED ✓" : "📦 PARCEL REFILL"}</div></Html>
+    <Html {...(portal.current ? { portal: { current: portal.current } } : {})} position={[0, 5.5, 0]} center zIndexRange={[15, 0]}><div className="whitespace-nowrap rounded-md border border-speed bg-hud/95 px-3 py-1 font-hud font-bold text-speed">{r.collected ? "RESTOCKED ✓" : "📦 PARCEL REFILL"}</div></Html>
     {[-1, 1].map((side) => <group key={side} position={[side * 8, 0, 0]}>{[0, 1, 2].map((i) => <mesh key={i} position={[i % 2 * 0.65, 0.3 + Math.floor(i / 2) * 0.6, 0]} castShadow><boxGeometry args={[0.6, 0.6, 0.6]} /><meshStandardMaterial color="burlywood" roughness={0.9} /></mesh>)}</group>)}
   </group>)}</>;
 }
@@ -255,7 +255,7 @@ function Targets({ g }: { g: Game }) {
     g.targets.forEach((t, i) => {
       const m = rings.current[i]; if (!m) return;
       const dz = t.s - g.s; const off = Math.abs(dz - SWEET);
-      const col = t.delivered ? (t.result === "perfect" ? "#3fd16b" : "#f2c230") : off <= GREEN ? "#3fd16b" : off <= YELLOW ? "#f2c230" : "#ff6a3d";
+      const col = t.delivered ? (t.result === "perfect" ? "#3fd16b" : "#f2c230") : off <= GREEN ? "#3fd16b" : assistedDelivery(g)?.id === t.id ? "#f2c230" : "#ff6a3d";
       m.color.set(col); m.emissive.set(col); m.emissiveIntensity = t.delivered ? 0.3 : 1 + Math.sin(g.time * 8) * 0.4;
       m.opacity = t.delivered ? 0.25 : 0.85;
       const p = parcels.current[i]; if (p) p.visible = t.delivered;
@@ -284,15 +284,18 @@ function Rider({ g }: { g: Game }) {
     if (!p) return;
     const k = g.lastToss ? (g.time - g.lastToss.t) / 0.45 : 2;
     p.visible = k >= 0 && k <= 1;
-    if (p.visible && g.lastToss) {
-      p.position.set(g.lastToss.side * TARGET_X * k, 1.6 + Math.sin(k * Math.PI) * 2.2, -SWEET * k);
+    const flight = g.lastToss?.flight;
+    if (p.visible && flight) {
+      const fromY = height(flight.s, g.level) + flight.y + 1.6;
+      const toY = height(flight.targetS, g.level) + 0.5;
+      p.position.set(flight.x + (flight.targetX - flight.x) * k, fromY + (toY - fromY) * k + Math.sin(k * Math.PI) * 2.2, -(flight.s + (flight.targetS - flight.s) * k));
       p.rotation.set(k * 9, k * 6, 0);
     }
   });
-  return <group ref={root}>
+  return <>
     <mesh ref={parcel} visible={false}><boxGeometry args={[0.45, 0.35, 0.45]} /><meshStandardMaterial color="burlywood" /></mesh>
-    <Suspense fallback={null}><DetailedCyclist g={g} /></Suspense>
-  </group>;
+    <group ref={root}><Suspense fallback={null}><DetailedCyclist g={g} /></Suspense></group>
+  </>;
 }
 
 function Stepper({ g, onReady }: { g: Game; onReady: () => void }) {
@@ -339,7 +342,10 @@ function SunFollow({ g }: { g: Game }) {
 }
 
 export function GameScene({ g, onReady }: { g: Game; onReady: () => void }) {
+  const portal = useRef<HTMLDivElement>(null);
   return (
+    <div className="absolute inset-0">
+      <div ref={portal} className="pointer-events-none absolute inset-0" />
     <Canvas shadows dpr={[1, 1.75]} camera={{ fov: 62, near: 0.1, far: 600 }} gl={{ antialias: true, toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 1.05 }}>
       <color attach="background" args={["#b8d5e5"]} />
       <fog attach="fog" args={["#d5e1e6", 100, 340]} />
@@ -352,11 +358,12 @@ export function GameScene({ g, onReady }: { g: Game; onReady: () => void }) {
       <Suspense fallback={null}><Ground g={g} /><Scenery g={g} /><DetailedStreet g={g} /><AssetsReady onReady={onReady} /></Suspense>
       <Targets g={g} />
       <Suspense fallback={null}><DetailedObstacles g={g} /></Suspense>
-      <DeliveryBeacon g={g} />
-      <RefillStops g={g} />
-      <ZooHabitats g={g} />
+      <DeliveryBeacon g={g} portal={portal} />
+      <RefillStops g={g} portal={portal} />
+      <ZooHabitats g={g} portal={portal} />
       <Rider g={g} />
       <Stepper g={g} onReady={() => undefined} />
     </Canvas>
+    </div>
   );
 }

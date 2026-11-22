@@ -48,6 +48,8 @@ describe("delivery rules", () => {
       const g = newGame(1); g.s = 100;
       g.targets = [{ id: 1, s: g.s + distance, side: -1, kind: "mailbox", delivered: false }];
       autoToss(g); expect(g.delivered).toBe(1); expect(g.perfect).toBe(0); expect(g.packages).toBe(13);
+      expect(g.lastToss?.flight?.targetS).toBe(100 + distance);
+      expect(g.lastToss?.flight?.targetX).toBe(-7.4);
     }
   });
   it("refill gates restore all parcels across the road once, including high-speed crossings", () => {
