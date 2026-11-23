@@ -83,6 +83,7 @@
 }
 
 :root {
+  --speed-blur-max: 4px;
   --radius: 0.625rem;
   --hud: oklch(0.2 0.02 250);
   --hud-foreground: oklch(0.98 0.01 90);
@@ -171,6 +172,10 @@
   }
 }
 
+.riding-scene canvas {
+  filter: blur(calc(var(--ride-blur, 0) * var(--speed-blur-max)));
+}
+
 .speed-lines {
   background: repeating-conic-gradient(from 0deg at 50% 45%, oklch(1 0 0 / 0%) 0deg 4deg, oklch(1 0 0 / 55%) 4deg 4.6deg, oklch(1 0 0 / 0%) 4.6deg 11deg);
   mask-image: radial-gradient(ellipse at 50% 45%, transparent 35%, black 75%);
@@ -181,6 +186,7 @@
 @keyframes popup { 0% { transform: scale(0.4); opacity: 0; } 12% { transform: scale(1.15); opacity: 1; } 25% { transform: scale(1); } 80% { opacity: 1; } 100% { transform: translateY(-30px); opacity: 0; } }
 
 @media (prefers-reduced-motion: reduce) {
+  .riding-scene canvas { filter: none; }
   .speed-lines { animation: none; }
   .popup { animation: none; }
 }

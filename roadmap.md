@@ -27,3 +27,9 @@
 - [x] Add visible automatic parcel refill stops every 600m; crossing restores inventory once at any lane or speed.
 - [x] Make one-button throws forgiving, preserve precise bullseye bonuses, save unmatched parcels, and aim parcel flight at the destination; simulation and live keyboard/phone-event checks pass.
 - [ ] Inspect zoo appearance and phone overlap/smoothness on real hardware: sandbox screenshots repeatedly time out despite ready scenes and successful interactions.
+
+# Clear markers, wild dogs and speed blur
+- [x] Replace floating destination labels with narrow glowing 3D arrows that turn green in throwing range.
+- [x] Add wild-dog packs in every world, with fair committed lunges; encounter, movement and collision tests pass.
+- [x] Blur the 3D scene progressively from 90 to 120 km/h, leaving HUD/controls sharp and honoring reduced-motion. Browser checks at 843px and 393px confirm computed blur, input wiring and inventory updates, with no errors or overflow.
+- [ ] Visually inspect arrows, dogs and blur during fully loaded riding: sandbox asset requests finish without errors, but the scenery readiness check stalls and screenshots show the loading screen; needs real-device confirmation.

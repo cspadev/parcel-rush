@@ -43,6 +43,33 @@ describe("single throw and selectable rides", () => {
   });
 });
 describe("delivery rules", () => {
+  it("wild dog packs appear in City, Zoo, Village and each part of All", () => {
+    for (const level of ["city", "zoo", "village", "all"] as const) {
+      const dogs = generate(1, level).obstacles.filter((o) => o.kind === "dog");
+      for (const offset of level === "all" ? [0, 3000, 6000] : [0]) {
+        for (const s of [380, 392, 1120, 1132, 2220, 2232]) {
+          expect(dogs.some((o) => o.s === offset + s)).toBe(true);
+        }
+      }
+    }
+  });
+  it("wild dogs lunge toward the rider within 30m but do not retarget in the final 10m", () => {
+    const g = newGame(1); g.phase = "run"; g.s = 700; g.v = 2; g.x = 3;
+    const dog = { id: 1, kind: "dog" as const, s: 720, x: -3, vs: 0, vx: -2, w: 0.8, d: 1, hopable: false, hit: false, passed: false };
+    g.obstacles = [dog];
+    step(g, idle, 0.05); expect(dog.vx).toBe(3.6); expect(dog.x).toBeCloseTo(-2.82);
+    g.x = -5; dog.s = g.s + 8;
+    step(g, idle, 0.05); expect(dog.vx).toBe(3.6);
+    dog.s = g.s + 40; dog.vx = -2;
+    step(g, idle, 0.05); expect(dog.vx).toBe(-2);
+  });
+  it("dog collisions damage cargo, while jumping above the dog avoids damage", () => {
+    for (const y of [0, 1.5]) {
+      const g = newGame(1); g.phase = "run"; g.s = 700; g.y = y;
+      g.obstacles = [{ id: 1, kind: "dog", s: 700.5, x: g.x, vs: 0, vx: 0, w: 0.8, d: 1, hopable: false, hit: false, passed: false }];
+      step(g, idle, 0.016); expect(g.damage).toBe(y === 0 ? 16 : 0);
+    }
+  });
   it("assisted throws reach both sides from 35m ahead to 8m behind, without making them perfect", () => {
     for (const distance of [-8, 0, 25, 35]) {
       const g = newGame(1); g.s = 100;

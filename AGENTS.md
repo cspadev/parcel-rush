@@ -42,3 +42,5 @@ use the editor.
 - Parcel refill gates live in the simulation and collect once on crossing across all road lanes, so high-speed riders cannot skip the refill between frames.
 - Zoo habitats are presentation-only roadside exhibits with normalized CC0 animals and individually suspended loading; only nearby exhibits mount to bound mobile geometry.
 - All 3D HTML signs use the scene's dedicated overlay portal instead of the Canvas-managed DOM, preventing label cleanup errors during world changes.
+- Destination markers are narrow camera-facing 3D arrows, not HTML panels, so they leave the road view clear.
+- Speed blur is presentation-only, applied to the Canvas via a frame-updated CSS variable; HUD stays sharp and reduced-motion disables it without altering physics.

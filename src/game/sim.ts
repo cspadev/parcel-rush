@@ -50,6 +50,8 @@ export const ASSIST_BEHIND = 8;
 export const BOOST_DURATION = 2.4;
 export const BOOST_COOLDOWN = 6;
 export const BOOST_ACCEL = 14;
+export const DOG_LUNGE_SPEED = 3.6;
+export const DOG_NOTICE_DISTANCE = 30;
 
 export type ObKind =
   | "car" | "pedestrian" | "mower" | "goose" | "flamingo" | "cart"
@@ -162,6 +164,11 @@ export function generate(seed: number, level: LevelId = "city") {
     }
   }
   for (let offset = 0; offset < length; offset += TRACK_LENGTH) {
+    // Wild packs enter from opposite verges in every world, not just the park.
+    for (const s of [380, 1120, 2220]) {
+      add("dog", offset + s, -5.8, 0, 2);
+      add("dog", offset + s + 12, 5.8, 0, -2);
+    }
     for (const s of [1340, 1570, 1730]) add("stream", offset + s, 0);
     for (const s of [260, 770, 1470, 2090, 2650]) add("gravel", offset + s, r() < 0.5 ? -2.4 : 2.4);
   }
@@ -319,7 +326,12 @@ export function step(g: Game, inp: Input, dtRaw: number) {
   for (const o of g.obstacles) {
     if (Math.abs(o.s - g.s) > 140) continue;
     o.s += o.vs * dt;
-    if (o.kind === "goose" && o.s - g.s < 30) o.x += Math.sign(g.x - o.x) * 2.2 * dt; // aggressive
+    const ahead = o.s - g.s;
+    if (o.kind === "dog" && !o.hit && !o.passed && ahead > 10 && ahead < DOG_NOTICE_DISTANCE) {
+      // Commit to the lunge for the final 10m so a late dodge can still escape.
+      o.vx = Math.sign(g.x - o.x) * DOG_LUNGE_SPEED;
+      o.x += o.vx * dt;
+    } else if (o.kind === "goose" && o.s - g.s < 30) o.x += Math.sign(g.x - o.x) * 2.2 * dt; // aggressive
     else if (!(o.kind === "car" && o.vs === 0 && o.s - g.s > 35)) o.x += o.vx * dt;
     if (o.kind !== "car" && Math.abs(o.x) > ROAD_HALF) { o.x = Math.sign(o.x) * ROAD_HALF; o.vx = -o.vx; }
     if (o.hit) continue;

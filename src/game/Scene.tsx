@@ -100,24 +100,36 @@ function RoadPaint({ g }: { g: Game }) {
   return <mesh geometry={geometry} receiveShadow><meshStandardMaterial color="ivory" roughness={0.96} polygonOffset polygonOffsetFactor={-2} polygonOffsetUnits={-2} /></mesh>;
 }
 
-function DeliveryBeacon({ g, portal }: { g: Game; portal: RefObject<HTMLDivElement | null> }) {
-  const [, refresh] = useState(0);
-  useEffect(() => { const id = setInterval(() => refresh((n) => n + 1), 100); return () => clearInterval(id); }, []);
-  const target = upcomingDelivery(g);
-  if (!target || g.phase !== "run") return null;
-  const distance = Math.max(0, Math.round(target.s - g.s));
-  const ready = assistedDelivery(g)?.id === target.id;
-  return <group position={[target.side * TARGET_X, height(target.s, g.level), -target.s]}>
-    <Html {...(portal.current ? { portal: { current: portal.current } } : {})} position={[0, 4.2, 0]} center zIndexRange={[20, 0]} style={{ pointerEvents: "none" }}>
-      <div className="flex flex-col items-center whitespace-nowrap font-hud text-hud-foreground">
-        <div className={`rounded-md border-2 bg-hud/95 px-3 py-2 text-center shadow-hud ${ready ? "border-good" : "border-primary"}`}>
-          <div className={`text-lg font-bold ${ready ? "text-good" : "text-primary"}`}>{ready ? "THROW NOW" : `${target.side < 0 ? "◀" : "▶"} DROP-OFF`} · {distance} m</div>
-          <div className="text-xs">{target.kind === "mailbox" ? "MAILBOX" : target.kind === "kiosk" ? "ZOO KIOSK" : "PORCH"}</div>
-        </div>
-        <div className="h-7 w-0.5 bg-primary" />
-        <div className="text-lg leading-none text-primary">▼</div>
-      </div>
-    </Html>
+function DeliveryBeacon({ g }: { g: Game }) {
+  const root = useRef<THREE.Group>(null);
+  const arrow = useRef<THREE.MeshBasicMaterial>(null);
+  const halo = useRef<THREE.MeshBasicMaterial>(null);
+  const geometry = useMemo(() => {
+    const shape = new THREE.Shape();
+    shape.moveTo(0, -2.2); shape.lineTo(-0.65, -0.9); shape.lineTo(-0.2, -0.9);
+    shape.lineTo(-0.2, 2.2); shape.lineTo(0.2, 2.2); shape.lineTo(0.2, -0.9);
+    shape.lineTo(0.65, -0.9); shape.closePath();
+    return new THREE.ShapeGeometry(shape);
+  }, []);
+  useEffect(() => () => geometry.dispose(), [geometry]);
+  useFrame(({ camera }) => {
+    const marker = root.current;
+    if (!marker) return;
+    const target = upcomingDelivery(g);
+    marker.visible = Boolean(target && g.phase === "run");
+    if (!target) return;
+    marker.position.set(target.side * TARGET_X, height(target.s, g.level) + 4.4, -target.s);
+    marker.quaternion.copy(camera.quaternion);
+    const color = assistedDelivery(g)?.id === target.id ? M.green.color : M.yellow.color;
+    arrow.current?.color.copy(color); halo.current?.color.copy(color);
+  });
+  return <group ref={root} name="delivery-arrow" visible={false}>
+    <mesh geometry={geometry} scale={[1.25, 1.06, 1]} position={[0, 0, -0.02]}>
+      <meshBasicMaterial ref={halo} transparent opacity={0.28} blending={THREE.AdditiveBlending} toneMapped={false} depthWrite={false} side={THREE.DoubleSide} />
+    </mesh>
+    <mesh geometry={geometry}>
+      <meshBasicMaterial ref={arrow} transparent opacity={0.95} toneMapped={false} depthWrite={false} side={THREE.DoubleSide} />
+    </mesh>
   </group>;
 }
 
@@ -299,13 +311,18 @@ function Rider({ g }: { g: Game }) {
 }
 
 function Stepper({ g, onReady }: { g: Game; onReady: () => void }) {
-  const { camera } = useThree();
+  const { camera, gl } = useThree();
+  const blur = useRef(0);
   const cam = camera as THREE.PerspectiveCamera;
   const first = useRef(true); const look = useMemo(() => new THREE.Vector3(), []);
   const pos = useMemo(() => new THREE.Vector3(3, 100, 8), []);
   useFrame((_, dtRaw) => {
     const dt = Math.min(dtRaw, 0.05);
     step(g, input, dt);
+    // Presentation only: blur begins at 90 km/h, reaches full strength at 120.
+    const wantedBlur = g.phase === "run" ? Math.max(0, Math.min(1, (g.v * 3.6 - 90) / 30)) : 0;
+    blur.current = g.phase === "run" ? THREE.MathUtils.lerp(blur.current, wantedBlur, 1 - Math.exp(-8 * dt)) : 0;
+    gl.domElement.style.setProperty("--ride-blur", blur.current.toFixed(3));
     for (const s of g.sounds) play(s); g.sounds.length = 0;
     updateAudio(g.v * 3.6, input.up || g.boostTime > 0, dt, g.phase === "run");
     const h = height(g.s, g.level); const sl = slope(g.s, g.level);
@@ -346,7 +363,7 @@ export function GameScene({ g, onReady }: { g: Game; onReady: () => void }) {
   return (
     <div className="absolute inset-0">
       <div ref={portal} className="pointer-events-none absolute inset-0" />
-    <Canvas shadows dpr={[1, 1.75]} camera={{ fov: 62, near: 0.1, far: 600 }} gl={{ antialias: true, toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 1.05 }}>
+    <Canvas className="riding-scene" shadows dpr={[1, 1.75]} camera={{ fov: 62, near: 0.1, far: 600 }} gl={{ antialias: true, toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 1.05 }}>
       <color attach="background" args={["#b8d5e5"]} />
       <fog attach="fog" args={["#d5e1e6", 100, 340]} />
       <hemisphereLight args={["#cfe9ff", "#6f8a4a", 0.9]} />
@@ -358,7 +375,7 @@ export function GameScene({ g, onReady }: { g: Game; onReady: () => void }) {
       <Suspense fallback={null}><Ground g={g} /><Scenery g={g} /><DetailedStreet g={g} /><AssetsReady onReady={onReady} /></Suspense>
       <Targets g={g} />
       <Suspense fallback={null}><DetailedObstacles g={g} /></Suspense>
-      <DeliveryBeacon g={g} portal={portal} />
+      <DeliveryBeacon g={g} />
       <RefillStops g={g} portal={portal} />
       <ZooHabitats g={g} portal={portal} />
       <Rider g={g} />
