@@ -1,8 +1,8 @@
 import { cn } from "@/lib/utils";
 import { useEffect, useReducer } from "react";
-import { Package, Gauge, Star, Volume2, VolumeX, MapPin, Check, Circle, Zap, ArrowUp, ArrowDown, ArrowLeft, ArrowRight, MoveUp } from "lucide-react";
+import { Package, Gauge, Star, Volume2, VolumeX, MapPin, Check, Circle, Zap, ArrowUp, ArrowDown, ArrowLeft, ArrowRight, MoveUp, Timer, Sun, CloudRain, CloudLightning, AlertTriangle } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { type Game, SWEET, GREEN, YELLOW, BOOST_DURATION, slope, worldName, assistedDelivery } from "./sim";
+import { type Game, SWEET, GREEN, YELLOW, BOOST_DURATION, CHECKPOINT_INTERVAL, LOW_TIME_WARNING, slope, worldName, assistedDelivery } from "./sim";
 import { input } from "./input";
 import { isMuted, setMuted } from "./audio";
 import type { Input } from "./sim";
@@ -40,6 +40,10 @@ export function Hud({ g }: { g: Game }) {
   const speedBonus = kmh > 60 ? 0.8 : kmh > 40 ? 0.4 : 0;
   const inRange = assistedDelivery(g);
   const refill = g.refills.find((r) => !r.collected);
+  const checkpointS = Math.min(g.trackLength, g.checkpoint * CHECKPOINT_INTERVAL);
+  const checkpointSeconds = Math.ceil(g.checkpointTime);
+  const lowTime = g.checkpointTime <= LOW_TIME_WARNING;
+  const WeatherIcon = g.weather === "sun" ? Sun : g.weather === "rain" ? CloudRain : CloudLightning;
   return (
     <div className="pointer-events-none absolute inset-0 select-none p-2 font-hud sm:p-4">
       <div className="speed-lines absolute inset-0" style={{ opacity: Math.max(0, g.heat * 0.9 - 0.1) }} />
@@ -73,6 +77,16 @@ export function Hud({ g }: { g: Game }) {
           <Button variant="ghost" size="icon" className="pointer-events-auto rounded-md bg-hud/80 text-hud-foreground" onClick={() => { setMuted(!isMuted()); tick(); }} aria-label="Toggle sound">
             {isMuted() ? <VolumeX className="size-4" /> : <Volume2 className="size-4" />}
           </Button>
+        </div>
+      </div>
+
+      <div className={`${panel} absolute left-1/2 top-[7.6rem] w-48 -translate-x-1/2 px-2.5 py-1.5 sm:top-2 sm:w-56`} role="status" aria-live="polite">
+        <div className="flex items-center justify-between gap-2 text-xs font-bold">
+          <span className="flex items-center gap-1.5"><Timer className="size-4 text-speed" />{Math.max(0, Math.round(checkpointS - g.s))} m TO CHECKPOINT</span>
+          <span className={`font-display text-lg tabular-nums ${lowTime ? "text-destructive" : "text-hud-foreground"}`}>0:{String(checkpointSeconds).padStart(2, "0")}</span>
+        </div>
+        <div className="mt-0.5 whitespace-nowrap text-center text-[11px] font-bold">
+          {lowTime ? <span className="flex items-center justify-center gap-1 text-destructive"><AlertTriangle className="size-3.5" />TIME RUNNING LOW</span> : <span className="flex items-center justify-center gap-1 opacity-75"><WeatherIcon className="size-3.5" />{g.weather === "sun" ? "SUNNY" : g.weather === "rain" ? "RAIN" : "THUNDERSTORM"}</span>}
         </div>
       </div>
 

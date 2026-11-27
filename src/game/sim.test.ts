@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { grade, tipFor, newGame, step, toss, autoToss, worldAt, SWEET, START_PACKAGES, slope, height, BOOST_DURATION, jumpVelocity, generate } from "./sim";
+import { grade, tipFor, newGame, step, toss, autoToss, worldAt, SWEET, START_PACKAGES, slope, height, BOOST_DURATION, jumpVelocity, generate, WEATHER_DURATION, CHECKPOINT_TIME } from "./sim";
 const idle = { left: false, right: false, up: false, down: false, hop: false, tossL: false, tossR: false };
 describe("single throw and selectable rides", () => {
   it("one throw chooses the nearest forward target on either side", () => {
@@ -197,5 +197,53 @@ describe("delivery rules", () => {
     for (let i = 0; i < 35; i++) step(g, idle, 1 / 60);
     expect(g.obstacles[0]?.passed).toBe(true);
     expect(g.damage).toBe(0); expect(g.boostCooldown).toBe(0);
+  });
+});
+
+describe("weather, reactions and checkpoints", () => {
+  it("cycles from sunshine to rain to thunderstorms and back to sunshine", () => {
+    const g = newGame(1); g.phase = "run"; g.obstacles = [];
+    g.weatherTime = WEATHER_DURATION.sun - 0.01; step(g, idle, 0.02);
+    expect(g.weather).toBe("rain");
+    g.weatherTime = WEATHER_DURATION.rain - 0.01; step(g, idle, 0.02);
+    expect(g.weather).toBe("storm");
+    g.weatherTime = WEATHER_DURATION.storm - 0.01; step(g, idle, 0.02);
+    expect(g.weather).toBe("sun");
+  });
+  it("a storm schedules lightning and one thunder sound at each strike", () => {
+    const g = newGame(1); g.phase = "run"; g.obstacles = [];
+    g.weather = "storm"; g.weatherTime = 4.99; g.nextThunder = 5;
+    step(g, idle, 0.02);
+    expect(g.lightning).toBeGreaterThan(0.9);
+    expect(g.sounds.filter((sound) => sound === "thunder")).toHaveLength(1);
+    expect(g.nextThunder).toBe(11.5);
+  });
+  it("crossing each 600m checkpoint restores the countdown to 40 seconds", () => {
+    const g = newGame(1); g.phase = "run"; g.obstacles = [];
+    g.s = 599; g.v = 40; g.checkpointTime = 5;
+    step(g, idle, 0.05);
+    expect(g.s).toBeGreaterThan(600);
+    expect(g.checkpoint).toBe(2);
+    expect(g.checkpointTime).toBe(CHECKPOINT_TIME);
+    expect(g.phase).toBe("run");
+  });
+  it("running out of checkpoint time ends the ride with a timeout reason", () => {
+    const g = newGame(1); g.phase = "run"; g.obstacles = []; g.checkpointTime = 0.01;
+    step(g, idle, 0.02);
+    expect(g.phase).toBe("over");
+    expect(g.endReason).toBe("time");
+    expect(g.checkpointTime).toBe(0);
+  });
+  it("a close vehicle honks once and a close pedestrian yells once", () => {
+    for (const kind of ["car", "pedestrian"] as const) {
+      const g = newGame(1); g.phase = "run"; g.obstacles = []; g.s = 700; g.v = 10;
+      g.obstacles = [{ id: 1, kind, s: 708, x: g.x + 2, vs: 0, vx: 0, w: 2, d: 2, hopable: false, hit: false, passed: false }];
+      step(g, idle, 0.016);
+      const expected = kind === "car" ? "honk" : "yell";
+      expect(g.sounds.filter((sound) => sound === expected)).toHaveLength(1);
+      expect(g.obstacles[0]?.reacted).toBe(true);
+      g.sounds.length = 0; step(g, idle, 0.016);
+      expect(g.sounds.filter((sound) => sound === expected)).toHaveLength(0);
+    }
   });
 });

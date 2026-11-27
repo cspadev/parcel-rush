@@ -10,7 +10,7 @@ import asphalt from "@/assets/textures/asphalt-Diffuse.jpg.asset.json";
 import asphaltNormal from "@/assets/textures/asphalt-nor_gl.jpg.asset.json";
 import asphaltRough from "@/assets/textures/asphalt-Rough.jpg.asset.json";
 import { play, updateAudio } from "./audio";
-import { roadSurfaceHeight, upcomingDelivery } from "./presentation";
+import { roadSurfaceHeight, speedBlur, upcomingDelivery } from "./presentation";
 import { useState } from "react";
 
 const ZONE_COL = [
@@ -35,7 +35,12 @@ function noiseTexture() {
 }
 
 function Ground({ g: game }: { g: Game }) {
+  const roadMaterial = useRef<THREE.MeshStandardMaterial>(null);
   const maps = useTexture([asphalt.url, asphaltNormal.url, asphaltRough.url]);
+  useFrame((_, dt) => {
+    const material = roadMaterial.current;
+    if (material) material.roughness = THREE.MathUtils.lerp(material.roughness, game.weather === "sun" ? 0.92 : game.weather === "rain" ? 0.42 : 0.3, 1 - Math.exp(-2 * dt));
+  });
   useEffect(() => { maps.forEach((t, i) => { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; if (i === 0) t.colorSpace = THREE.SRGBColorSpace; t.needsUpdate = true; }); }, [maps]);
   const { geo, tex } = useMemo(() => {
     const xs = [-60, -9, -6.6, -4.6, 4.6, 6.6, 9, 60];
@@ -75,7 +80,7 @@ function Ground({ g: game }: { g: Game }) {
   }, [game.level]);
   return <mesh geometry={geo} receiveShadow>
     <meshStandardMaterial attach="material-0" vertexColors map={tex} roughness={0.95} />
-    <meshStandardMaterial attach="material-1" vertexColors map={maps[0] ?? null} normalMap={maps[1] ?? null} normalScale={new THREE.Vector2(0.6, 0.6)} roughnessMap={maps[2] ?? null} roughness={0.92} />
+    <meshStandardMaterial ref={roadMaterial} attach="material-1" vertexColors map={maps[0] ?? null} normalMap={maps[1] ?? null} normalScale={new THREE.Vector2(0.6, 0.6)} roughnessMap={maps[2] ?? null} roughness={0.92} metalness={0.08} />
   </mesh>;
 }
 
@@ -100,10 +105,16 @@ function RoadPaint({ g }: { g: Game }) {
   return <mesh geometry={geometry} receiveShadow><meshStandardMaterial color="ivory" roughness={0.96} polygonOffset polygonOffsetFactor={-2} polygonOffsetUnits={-2} /></mesh>;
 }
 
+const MARKER_MAGENTA = new THREE.Color("#ff35d3");
+const MARKER_CYAN = new THREE.Color("#39e7ff");
+
 function DeliveryBeacon({ g }: { g: Game }) {
   const root = useRef<THREE.Group>(null);
+  const floating = useRef<THREE.Group>(null);
   const arrow = useRef<THREE.MeshBasicMaterial>(null);
   const halo = useRef<THREE.MeshBasicMaterial>(null);
+  const echo = useRef<THREE.MeshBasicMaterial>(null);
+  const beam = useRef<THREE.MeshBasicMaterial>(null);
   const geometry = useMemo(() => {
     const shape = new THREE.Shape();
     shape.moveTo(0, -2.2); shape.lineTo(-0.65, -0.9); shape.lineTo(-0.2, -0.9);
@@ -118,18 +129,35 @@ function DeliveryBeacon({ g }: { g: Game }) {
     const target = upcomingDelivery(g);
     marker.visible = Boolean(target && g.phase === "run");
     if (!target) return;
-    marker.position.set(target.side * TARGET_X, height(target.s, g.level) + 4.4, -target.s);
+    marker.position.set(target.side * TARGET_X, height(target.s, g.level) + 6.5, -target.s);
     marker.quaternion.copy(camera.quaternion);
-    const color = assistedDelivery(g)?.id === target.id ? M.green.color : M.yellow.color;
-    arrow.current?.color.copy(color); halo.current?.color.copy(color);
+    const color = assistedDelivery(g)?.id === target.id ? MARKER_CYAN : MARKER_MAGENTA;
+    arrow.current?.color.copy(color); halo.current?.color.copy(color); echo.current?.color.copy(color); beam.current?.color.copy(color);
+    const wave = Math.sin(g.time * 5.5);
+    if (floating.current) {
+      floating.current.position.y = wave * 0.65;
+      const pulse = 1.08 + Math.sin(g.time * 9) * 0.1;
+      floating.current.scale.setScalar(pulse);
+    }
+    if (halo.current) halo.current.opacity = 0.3 + (wave + 1) * 0.12;
+    if (beam.current) beam.current.opacity = 0.1 + (wave + 1) * 0.045;
   });
-  return <group ref={root} name="delivery-arrow" visible={false}>
-    <mesh geometry={geometry} scale={[1.25, 1.06, 1]} position={[0, 0, -0.02]}>
-      <meshBasicMaterial ref={halo} transparent opacity={0.28} blending={THREE.AdditiveBlending} toneMapped={false} depthWrite={false} side={THREE.DoubleSide} />
+  return <group ref={root} name="delivery-arrow" visible={false} renderOrder={20}>
+    <mesh position={[0, -1.4, -0.08]}>
+      <cylinderGeometry args={[0.16, 0.5, 10, 12, 1, true]} />
+      <meshBasicMaterial ref={beam} transparent opacity={0.14} blending={THREE.AdditiveBlending} toneMapped={false} depthWrite={false} side={THREE.DoubleSide} />
     </mesh>
-    <mesh geometry={geometry}>
-      <meshBasicMaterial ref={arrow} transparent opacity={0.95} toneMapped={false} depthWrite={false} side={THREE.DoubleSide} />
-    </mesh>
+    <group ref={floating}>
+      <mesh geometry={geometry} scale={[2.05, 1.42, 1]} position={[0, 0, -0.03]} renderOrder={21}>
+        <meshBasicMaterial ref={halo} transparent opacity={0.4} blending={THREE.AdditiveBlending} toneMapped={false} depthWrite={false} depthTest={false} side={THREE.DoubleSide} />
+      </mesh>
+      <mesh geometry={geometry} scale={[1.35, 1.14, 1]} renderOrder={22}>
+        <meshBasicMaterial ref={arrow} transparent opacity={1} toneMapped={false} depthWrite={false} depthTest={false} side={THREE.DoubleSide} />
+      </mesh>
+      <mesh geometry={geometry} position={[0, -3.25, 0]} scale={[0.72, 0.58, 1]} renderOrder={22}>
+        <meshBasicMaterial ref={echo} color={MARKER_MAGENTA} transparent opacity={0.8} toneMapped={false} depthWrite={false} depthTest={false} side={THREE.DoubleSide} />
+      </mesh>
+    </group>
   </group>;
 }
 
@@ -166,7 +194,7 @@ function Scenery({ g }: { g: Game }) {
         if (z === 0 || z === 1 || z === 4) {
           const w = 7 + r * 3; const h = (z === 4 ? 12 : 7) + seeded(i + 3) * 7;
           builds.push([side * (z === 4 ? 24 : 25 + r * 3), height(s, g.level) + h / 2, -s, w, h, pal[Math.floor(seeded(i + 7) * pal.length)] ?? "linen"]);
-        } else if (r > 0.25) trees.push([side * (11 + r * 10), height(s, g.level), -s]);
+        } else if (r > 0.25 && world !== "zoo") trees.push([side * (11 + r * 10), height(s, g.level), -s]);
       }
 
     }
@@ -310,6 +338,70 @@ function Rider({ g }: { g: Game }) {
   </>;
 }
 
+const SKY_COLORS = {
+  sun: new THREE.Color("#b8d5e5"),
+  rain: new THREE.Color("#718592"),
+  storm: new THREE.Color("#354453"),
+  flash: new THREE.Color("#d9e9ff"),
+};
+
+function Rain({ g }: { g: Game }) {
+  const root = useRef<THREE.Group>(null);
+  const material = useRef<THREE.LineBasicMaterial>(null);
+  const { geometry, positions } = useMemo(() => {
+    const drops = 420;
+    const array = new Float32Array(drops * 6);
+    for (let i = 0; i < drops; i++) {
+      const x = (seeded(i * 3 + 1) - 0.5) * 52;
+      const y = seeded(i * 3 + 2) * 25;
+      const z = (seeded(i * 3 + 3) - 0.65) * 62;
+      array.set([x, y, z, x - 0.12, y + 0.85, z + 0.18], i * 6);
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.BufferAttribute(array, 3));
+    return { geometry: geo, positions: array };
+  }, []);
+  useEffect(() => () => geometry.dispose(), [geometry]);
+  useFrame((_, rawDt) => {
+    if (!root.current) return;
+    root.current.visible = g.weather !== "sun" && g.phase === "run";
+    if (!root.current.visible) return;
+    const dt = Math.min(rawDt, 0.05);
+    const fall = (g.weather === "storm" ? 34 : 25) * dt;
+    for (let i = 0; i < positions.length; i += 6) {
+      let y = (positions[i + 1] ?? 0) - fall;
+      if (y < 0) y = 22 + seeded(i + g.time) * 5;
+      positions[i + 1] = y; positions[i + 4] = y + 0.85;
+    }
+    const attribute = geometry.getAttribute("position") as THREE.BufferAttribute;
+    attribute.needsUpdate = true;
+    root.current.position.set(g.x, height(g.s, g.level), -g.s);
+    if (material.current) material.current.opacity = g.weather === "storm" ? 0.62 : 0.4;
+  });
+  return <group ref={root} visible={false}>
+    <lineSegments geometry={geometry} frustumCulled={false}>
+      <lineBasicMaterial ref={material} color="#c4e5f2" transparent opacity={0.45} depthWrite={false} toneMapped={false} />
+    </lineSegments>
+  </group>;
+}
+
+function WeatherRig({ g }: { g: Game }) {
+  const { scene } = useThree();
+  const hemisphere = useRef<THREE.HemisphereLight>(null);
+  useFrame((_, dt) => {
+    const blend = 1 - Math.exp(-1.6 * dt);
+    const target = g.lightning > 0.35 ? SKY_COLORS.flash : SKY_COLORS[g.weather];
+    if (scene.background instanceof THREE.Color) scene.background.lerp(target, blend);
+    if (scene.fog instanceof THREE.Fog) {
+      scene.fog.color.lerp(target, blend);
+      scene.fog.near = THREE.MathUtils.lerp(scene.fog.near, g.weather === "sun" ? 100 : g.weather === "rain" ? 48 : 32, blend);
+      scene.fog.far = THREE.MathUtils.lerp(scene.fog.far, g.weather === "sun" ? 340 : g.weather === "rain" ? 230 : 180, blend);
+    }
+    if (hemisphere.current) hemisphere.current.intensity = (g.weather === "sun" ? 0.9 : g.weather === "rain" ? 0.65 : 0.52) + g.lightning * 1.4;
+  });
+  return <><hemisphereLight ref={hemisphere} args={["#cfe9ff", "#6f8a4a", 0.9]} /><Rain g={g} /></>;
+}
+
 function Stepper({ g, onReady }: { g: Game; onReady: () => void }) {
   const { camera, gl } = useThree();
   const blur = useRef(0);
@@ -319,12 +411,12 @@ function Stepper({ g, onReady }: { g: Game; onReady: () => void }) {
   useFrame((_, dtRaw) => {
     const dt = Math.min(dtRaw, 0.05);
     step(g, input, dt);
-    // Presentation only: blur begins at 90 km/h, reaches full strength at 120.
-    const wantedBlur = g.phase === "run" ? Math.max(0, Math.min(1, (g.v * 3.6 - 90) / 30)) : 0;
+    // Preserve road readability until 110 km/h; full blur only at 140 km/h.
+    const wantedBlur = g.phase === "run" ? speedBlur(g.v * 3.6) : 0;
     blur.current = g.phase === "run" ? THREE.MathUtils.lerp(blur.current, wantedBlur, 1 - Math.exp(-8 * dt)) : 0;
     gl.domElement.style.setProperty("--ride-blur", blur.current.toFixed(3));
     for (const s of g.sounds) play(s); g.sounds.length = 0;
-    updateAudio(g.v * 3.6, input.up || g.boostTime > 0, dt, g.phase === "run");
+    updateAudio(g.v * 3.6, input.up || g.boostTime > 0, dt, g.phase === "run", g.weather);
     const h = height(g.s, g.level); const sl = slope(g.s, g.level);
     const back = 4.2 + g.heat * 0.7; const up = 2.35 + Math.min(0, sl) * 1.5;
     const want = new THREE.Vector3(g.x * 0.75, height(g.s - back, g.level) + g.y * 0.6 + up, -(g.s - back));
@@ -354,7 +446,14 @@ function AssetsReady({ onReady }: { onReady: () => void }) {
 
 function SunFollow({ g }: { g: Game }) {
   const l = useRef<THREE.DirectionalLight>(null);
-  useFrame(() => { const light = l.current; if (!light) return; const h = height(g.s, g.level); light.position.set(g.x - 30, h + 45, -g.s + 30); light.target.position.set(g.x, h, -g.s - 15); light.target.updateMatrixWorld(); });
+  useFrame(() => {
+    const light = l.current; if (!light) return;
+    const h = height(g.s, g.level);
+    light.position.set(g.x - 30, h + 45, -g.s + 30);
+    light.target.position.set(g.x, h, -g.s - 15); light.target.updateMatrixWorld();
+    light.intensity = (g.weather === "sun" ? 3.2 : g.weather === "rain" ? 1.35 : 0.65) + g.lightning * 7;
+    light.color.set(g.lightning > 0.2 ? "#e5efff" : g.weather === "sun" ? "#fff1d6" : "#c5d8e5");
+  });
   return <directionalLight ref={l} intensity={3.2} color="#fff1d6" castShadow shadow-mapSize={[2048, 2048]} shadow-bias={-0.0002} shadow-normalBias={0.025} shadow-camera-left={-25} shadow-camera-right={25} shadow-camera-top={30} shadow-camera-bottom={-20} />;
 }
 
@@ -366,7 +465,7 @@ export function GameScene({ g, onReady }: { g: Game; onReady: () => void }) {
     <Canvas className="riding-scene" shadows dpr={[1, 1.75]} camera={{ fov: 62, near: 0.1, far: 600 }} gl={{ antialias: true, toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 1.05 }}>
       <color attach="background" args={["#b8d5e5"]} />
       <fog attach="fog" args={["#d5e1e6", 100, 340]} />
-      <hemisphereLight args={["#cfe9ff", "#6f8a4a", 0.9]} />
+      <WeatherRig g={g} />
       <SunFollow g={g} />
       <Environment resolution={64}>
         <Lightformer intensity={2} position={[0, 5, 0]} scale={[10, 10, 1]} rotation-x={Math.PI / 2} />

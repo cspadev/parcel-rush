@@ -1,22 +1,69 @@
-import type { SoundEvent } from "./sim";
+import type { SoundEvent, Weather } from "./sim";
+import heyAsset from "@/assets/audio/pedestrian-hey.ogg.asset.json";
+import hornAsset from "@/assets/audio/car-horn.ogg.asset.json";
+import rainAsset from "@/assets/audio/rain-loop.ogg.asset.json";
+import thunderAsset from "@/assets/audio/thunder.ogg.asset.json";
+
 let ctx: AudioContext | null = null;
-let master: GainNode, windGain: GainNode, windFilter: BiquadFilterNode;
+let master: GainNode, windGain: GainNode, windFilter: BiquadFilterNode, rainGain: GainNode, analyser: AnalyserNode;
 let muted = false;
 let chainT = 0;
+let rainStarted = false;
+const buffers = new Map<SoundEvent, AudioBuffer>();
+const recordedUrls = { yell: heyAsset.url, honk: hornAsset.url, thunder: thunderAsset.url } satisfies Partial<Record<SoundEvent, string>>;
+
+async function decode(url: string) {
+  if (!ctx) throw new Error("Audio is not initialized");
+  const response = await fetch(url);
+  if (!response.ok) throw new Error(`Audio request failed: ${response.status}`);
+  return ctx.decodeAudioData(await response.arrayBuffer());
+}
+
+function startRain(buffer: AudioBuffer) {
+  if (!ctx || rainStarted) return;
+  rainStarted = true;
+  const source = ctx.createBufferSource();
+  source.buffer = buffer;
+  source.loop = true;
+  source.connect(rainGain);
+  source.start();
+}
 
 export function initAudio() {
   if (ctx) { void ctx.resume(); return; }
   ctx = new AudioContext();
-  master = ctx.createGain(); master.gain.value = 0.5; master.connect(ctx.destination);
+  master = ctx.createGain(); master.gain.value = 0.5;
+  const limiter = ctx.createDynamicsCompressor();
+  limiter.threshold.value = -8; limiter.knee.value = 6; limiter.ratio.value = 12; limiter.attack.value = 0.003; limiter.release.value = 0.25;
+  analyser = ctx.createAnalyser(); analyser.fftSize = 512;
+  master.connect(limiter).connect(analyser).connect(ctx.destination);
+  rainGain = ctx.createGain(); rainGain.gain.value = 0; rainGain.connect(master);
   const len = ctx.sampleRate * 2; const buf = ctx.createBuffer(1, len, ctx.sampleRate);
   const d = buf.getChannelData(0); for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
   const src = ctx.createBufferSource(); src.buffer = buf; src.loop = true;
   windFilter = ctx.createBiquadFilter(); windFilter.type = "bandpass"; windFilter.frequency.value = 500; windFilter.Q.value = 0.6;
   windGain = ctx.createGain(); windGain.gain.value = 0;
   src.connect(windFilter).connect(windGain).connect(master); src.start();
+  for (const [event, url] of Object.entries(recordedUrls) as [SoundEvent, string][]) {
+    void decode(url).then((buffer) => buffers.set(event, buffer)).catch(() => undefined);
+  }
+  void decode(rainAsset.url).then(startRain).catch(() => undefined);
 }
-export function setMuted(m: boolean) { muted = m; if (master) master.gain.value = m ? 0 : 0.5; }
+
+export function setMuted(m: boolean) {
+  muted = m;
+  if (master && ctx) master.gain.setTargetAtTime(m ? 0 : 0.5, ctx.currentTime, 0.025);
+}
 export function isMuted() { return muted; }
+
+export function audioLevels() {
+  if (!analyser) return { peak: 0, rms: 0 };
+  const samples = new Float32Array(analyser.fftSize);
+  analyser.getFloatTimeDomainData(samples);
+  let peak = 0, sum = 0;
+  for (const sample of samples) { peak = Math.max(peak, Math.abs(sample)); sum += sample * sample; }
+  return { peak, rms: Math.sqrt(sum / samples.length) };
+}
 
 function tone(f: number, dur: number, type: OscillatorType = "sine", vol = 0.3, f2?: number, delay = 0) {
   if (!ctx) return; const t = ctx.currentTime + delay;
@@ -33,7 +80,28 @@ function noise(dur: number, freq: number, vol = 0.4, type: BiquadFilterType = "l
   const g = ctx.createGain(); g.gain.value = vol; s.connect(f).connect(g).connect(master); s.start(t);
 }
 
+function recording(event: SoundEvent, volume: number) {
+  const buffer = buffers.get(event);
+  if (!ctx || !buffer) return false;
+  const source = ctx.createBufferSource(); const gain = ctx.createGain();
+  source.buffer = buffer; gain.gain.value = volume;
+  source.connect(gain).connect(master); source.start();
+  return true;
+}
+
 export function play(e: SoundEvent) {
+  if (e === "honk") {
+    if (!recording(e, 0.75)) { tone(370, 0.38, "square", 0.12); tone(440, 0.34, "square", 0.09); }
+    return;
+  }
+  if (e === "yell") {
+    if (!recording(e, 0.85)) { tone(190, 0.32, "sawtooth", 0.12, 115); tone(285, 0.24, "square", 0.04, 160); }
+    return;
+  }
+  if (e === "thunder") {
+    if (!recording(e, 0.9)) { noise(1.8, 420, 0.7); tone(72, 1.4, "sawtooth", 0.16, 34); }
+    return;
+  }
   switch (e) {
     case "toss": noise(0.25, 1800, 0.35, "bandpass"); break;
     case "chime": tone(1046, 0.5, "triangle", 0.25); tone(1568, 0.6, "triangle", 0.2, undefined, 0.08); tone(2093, 0.7, "sine", 0.15, undefined, 0.16); break;
@@ -48,11 +116,12 @@ export function play(e: SoundEvent) {
   }
 }
 
-export function updateAudio(kmh: number, pedaling: boolean, dt: number, running: boolean) {
+export function updateAudio(kmh: number, pedaling: boolean, dt: number, running: boolean, weather: Weather = "sun") {
   if (!ctx) return;
   const w = running ? Math.min(0.5, (kmh / 90) ** 2 * 0.6) : 0;
   windGain.gain.setTargetAtTime(w, ctx.currentTime, 0.1);
   windFilter.frequency.setTargetAtTime(300 + kmh * 15, ctx.currentTime, 0.1);
+  rainGain.gain.setTargetAtTime(running ? weather === "storm" ? 0.65 : weather === "rain" ? 0.42 : 0 : 0, ctx.currentTime, 0.5);
   if (!running) return;
   chainT += dt * (kmh / 6) * (pedaling ? 1.6 : 0.6);
   if (chainT > 1) { chainT = 0; tone(3200 + Math.random() * 400, 0.025, "square", pedaling ? 0.04 : 0.02); }

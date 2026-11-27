@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { height, newGame } from "./sim";
-import { roadSurfaceHeight, upcomingDelivery } from "./presentation";
+import { roadSurfaceHeight, speedBlur, upcomingDelivery } from "./presentation";
 
 describe("road and delivery placement", () => {
   it("tracks the same surface at both ends of a steep road segment", () => {
@@ -15,5 +15,12 @@ describe("road and delivery placement", () => {
     expect(upcomingDelivery(g)?.id).toBe(1);
     for (const target of g.targets) target.delivered = true;
     expect(upcomingDelivery(g)).toBeNull();
+  });
+  it("keeps the scene sharp through 110 km/h and reaches full blur only at 140", () => {
+    expect(speedBlur(90)).toBe(0);
+    expect(speedBlur(110)).toBe(0);
+    expect(speedBlur(125)).toBe(0.5);
+    expect(speedBlur(140)).toBe(1);
+    expect(speedBlur(160)).toBe(1);
   });
 });

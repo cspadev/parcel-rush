@@ -163,11 +163,11 @@ function StreetModel({ source, index, g, tree }: { source: THREE.Object3D; index
   useFrame(() => {
     if (!root.current) return;
     const side = index % 2 ? -1 : 1;
-    const spacing = tree ? 22 : 32;
+    const spacing = tree ? 16 : 32;
     const s = (Math.floor(g.s / spacing) - 1 + Math.floor(index / 2)) * spacing;
     const zone = zoneAt(s); const world = worldAt(s, g.level);
     root.current.visible = tree || (world === "village") || (world === "city" && (zone === 0 || zone === 1 || zone === 4));
-    root.current.position.set(side * (tree ? world === "zoo" ? 27 : 10.5 : 19), height(s, g.level), -s);
+    root.current.position.set(side * (tree ? world === "zoo" ? 11 + (index % 3) * 0.5 : 10.5 : 19), height(s, g.level), -s);
     root.current.rotation.y = tree ? index * 1.73 : side * Math.PI / 2;
   });
   return <group ref={root}><primitive object={model} /></group>;
@@ -179,7 +179,7 @@ export function DetailedStreet({ g }: { g: Game }) {
   const tree = useModel(aspen.url);
   return <>
     {Array.from({ length: 12 }, (_, i) => <StreetModel key={`b${i}`} source={worldAt(g.s, g.level) === "village" ? farm : building} index={i} g={g} tree={false} />)}
-    {Array.from({ length: 20 }, (_, i) => <StreetModel key={`t${i}`} source={tree} index={i} g={g} tree />)}
+    {Array.from({ length: 28 }, (_, i) => <StreetModel key={`t${i}`} source={tree} index={i} g={g} tree />)}
   </>;
 }
 
@@ -294,7 +294,7 @@ function Habitat({ s, side, g, portal }: { s: number; side: number; g: Game; por
     for (const z of [-10, 10]) for (let x = -5.5; x <= 5.5; x += 0.5) { matrix.makeTranslation(x, 1.8, z); mesh.setMatrixAt(i++, matrix); }
     mesh.instanceMatrix.needsUpdate = true;
   }, []);
-  return <group position={[side * 16, height(s, g.level) + 0.07, -s]} rotation-x={Math.atan(slope(s, g.level))}>
+  return <group position={[side * 18, height(s, g.level) + 0.07, -s]} rotation-x={Math.atan(slope(s, g.level))}>
     <mesh rotation-x={-Math.PI / 2} receiveShadow><planeGeometry args={[12, 20]} /><meshStandardMaterial map={texture} roughness={0.98} /></mesh>
     <instancedMesh ref={bars} args={[undefined, undefined, 128]} castShadow><cylinderGeometry args={[0.035, 0.035, 3.6, 5]} /><meshStandardMaterial color="dimgray" metalness={0.65} roughness={0.45} /></instancedMesh>
     {[-1, 1].map((edge) => <group key={edge}>

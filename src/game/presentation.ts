@@ -7,6 +7,10 @@ export function roadSurfaceHeight(s: number, level: LevelId = "city") {
   return height(start, level) * (1 - fraction) + height(start + 3, level) * fraction;
 }
 
+export function speedBlur(kmh: number) {
+  return Math.max(0, Math.min(1, (kmh - 110) / 30));
+}
+
 export function upcomingDelivery(g: Game) {
   return g.targets
     .filter((t) => !t.delivered && t.s - g.s >= -ASSIST_BEHIND && t.s - g.s <= 180)

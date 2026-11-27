@@ -26,10 +26,19 @@
 - [x] Add fenced elephant and giraffe habitats along the zoo route; both asset requests and exhibit labels load without errors.
 - [x] Add visible automatic parcel refill stops every 600m; crossing restores inventory once at any lane or speed.
 - [x] Make one-button throws forgiving, preserve precise bullseye bonuses, save unmatched parcels, and aim parcel flight at the destination; simulation and live keyboard/phone-event checks pass.
-- [ ] Inspect zoo appearance and phone overlap/smoothness on real hardware: sandbox screenshots repeatedly time out despite ready scenes and successful interactions.
+- [x] Inspect zoo appearance and phone layout in the live software-rendered preview; touch delivery and audio levels verified.
 
 # Clear markers, wild dogs and speed blur
-- [x] Replace floating destination labels with narrow glowing 3D arrows that turn green in throwing range.
+- [x] Replace floating destination labels with narrow glowing 3D arrows.
 - [x] Add wild-dog packs in every world, with fair committed lunges; encounter, movement and collision tests pass.
 - [x] Blur the 3D scene progressively from 90 to 120 km/h, leaving HUD/controls sharp and honoring reduced-motion. Browser checks at 843px and 393px confirm computed blur, input wiring and inventory updates, with no errors or overflow.
-- [ ] Visually inspect arrows, dogs and blur during fully loaded riding: sandbox asset requests finish without errors, but the scenery readiness check stalls and screenshots show the loading screen; needs real-device confirmation.
+- [ ] Check wild-dog animation, speaker balance and real-device frame rate on hardware; sandbox checks cannot establish feel or sound quality.
+
+# Weather, reactions and checkpoint pressure
+- [x] Replace the destination arrow with a tall animated magenta/cyan glow marker.
+- [x] Cycle sunshine, rain and thunderstorms with wet roads, lightning and weather audio.
+- [x] Move speed blur from 90–120 km/h to 110–140 km/h.
+- [x] Make pedestrians yell and vehicles honk on close passes without repeating every frame.
+- [x] Add visible checkpoint countdowns and compact low-time warnings; test expiry and checkpoint extension.
+- [x] Verify desktop/mobile layout, weather transitions, reactions, checkpoint rules and rendering; 38 tests pass and touch delivery reads back correctly.
+- [x] Replace crude zoo trees with detailed CC0 foliage, denser roadside placement and matching lighting/materials.

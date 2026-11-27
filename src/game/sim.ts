@@ -52,6 +52,11 @@ export const BOOST_COOLDOWN = 6;
 export const BOOST_ACCEL = 14;
 export const DOG_LUNGE_SPEED = 3.6;
 export const DOG_NOTICE_DISTANCE = 30;
+export const CHECKPOINT_INTERVAL = 600;
+export const CHECKPOINT_TIME = 40;
+export const LOW_TIME_WARNING = 10;
+export const WEATHER_DURATION = { sun: 38, rain: 28, storm: 24 } as const;
+export type Weather = keyof typeof WEATHER_DURATION;
 
 export type ObKind =
   | "car" | "pedestrian" | "mower" | "goose" | "flamingo" | "cart"
@@ -61,13 +66,14 @@ export interface Obstacle {
   id: number; kind: ObKind; s: number; x: number; vs: number; vx: number;
   w: number; d: number; hopable: boolean; hit: boolean; passed: boolean;
   jumped?: boolean;
+  reacted?: boolean;
 }
 export interface Target {
   id: number; s: number; side: -1 | 1; kind: "mailbox" | "porch" | "kiosk";
   delivered: boolean; result?: "perfect" | "good" | "miss";
 }
 export interface Popup { id: number; text: string; tone: "good" | "great" | "bad" | "info"; t: number }
-export type SoundEvent = "toss" | "chime" | "good" | "crash" | "clang" | "shatter" | "hop" | "land" | "nearmiss" | "zone";
+export type SoundEvent = "toss" | "chime" | "good" | "crash" | "clang" | "shatter" | "hop" | "land" | "nearmiss" | "zone" | "honk" | "yell" | "thunder";
 
 export interface Game {
   level: LevelId; trackLength: number; packageCount: number;
@@ -78,6 +84,8 @@ export interface Game {
   damage: number; packages: number; tips: number; combo: number; risk: number;
   topSpeed: number; perfect: number; delivered: number; riskScore: number; nearMisses: number;
   time: number; zone: number; heat: number;
+  checkpoint: number; checkpointTime: number; endReason: "damage" | "time" | null;
+  weather: Weather; weatherTime: number; nextThunder: number; lightning: number;
   boostTime: number; boostCooldown: number; boostHeld: boolean;
   obstacles: Obstacle[]; targets: Target[]; popups: Popup[]; sounds: SoundEvent[];
   shake: number; lastToss: { side: -1 | 1; t: number; result: string; flight?: { x: number; s: number; y: number; targetX: number; targetS: number } } | null;
@@ -193,6 +201,8 @@ export function newGame(seed = Date.now() % 100000, level: LevelId = "city"): Ga
     damage: 0, packages: targets.length, tips: 0, combo: 0, risk: 1,
     topSpeed: 0, perfect: 0, delivered: 0, riskScore: 0, nearMisses: 0,
     time: 0, zone: 0, heat: 0, obstacles, targets, popups: [], sounds: [], shake: 0, lastToss: null, seed,
+    checkpoint: 1, checkpointTime: CHECKPOINT_TIME, endReason: null,
+    weather: "sun", weatherTime: 0, nextThunder: 5, lightning: 0,
     boostTime: 0, boostCooldown: 0, boostHeld: false,
   };
 }
@@ -268,6 +278,21 @@ export function step(g: Game, inp: Input, dtRaw: number) {
   if (g.phase !== "run") return;
   const dt = Math.min(dtRaw, 0.05);
   g.time += dt;
+  g.weatherTime += dt;
+  g.lightning = Math.max(0, g.lightning - dt * 3.2);
+  if (g.weatherTime >= WEATHER_DURATION[g.weather]) {
+    g.weather = g.weather === "sun" ? "rain" : g.weather === "rain" ? "storm" : "sun";
+    g.weatherTime = 0;
+    g.nextThunder = 5;
+    pop(g, g.weather === "sun" ? "SUNSHINE RETURNS" : g.weather === "rain" ? "RAIN ROLLING IN" : "THUNDERSTORM!", g.weather === "storm" ? "bad" : "info");
+  }
+  if (g.weather === "storm" && g.weatherTime >= g.nextThunder) {
+    g.lightning = 1;
+    g.nextThunder += 6.5;
+    g.sounds.push("thunder");
+  }
+  g.checkpointTime = Math.max(0, g.checkpointTime - dt);
+  if (g.checkpointTime <= 0) { g.phase = "over"; g.endReason = "time"; pop(g, "CHECKPOINT MISSED", "bad"); return; }
   g.boostTime = Math.max(0, g.boostTime - dt);
   g.boostCooldown = Math.max(0, g.boostCooldown - dt);
   if (inp.boost && !g.boostHeld && g.boostCooldown === 0 && !inp.down) {
@@ -287,6 +312,12 @@ export function step(g: Game, inp: Input, dtRaw: number) {
   if (g.y > 0) a = -DRAG * g.v * g.v;
   g.v = Math.max(inp.down ? 0 : 2, g.v + a * dt);
   g.s += g.v * dt;
+  while (g.checkpoint * CHECKPOINT_INTERVAL <= g.s && g.checkpoint * CHECKPOINT_INTERVAL < g.trackLength) {
+    g.checkpoint++;
+    g.checkpointTime = CHECKPOINT_TIME;
+    g.sounds.push("zone");
+    pop(g, `CHECKPOINT · +${CHECKPOINT_TIME}s`, "great");
+  }
   for (const refill of g.refills) {
     if (!refill.collected && g.s >= refill.s) {
       refill.collected = true;
@@ -337,6 +368,13 @@ export function step(g: Game, inp: Input, dtRaw: number) {
     if (o.hit) continue;
     const dz = Math.abs(o.s - g.s); const dx = Math.abs(o.x - g.x);
     const vehicle = o.kind === "car" || o.kind === "pickup" || o.kind === "tractor";
+    if (!o.reacted && ahead > 0 && ahead < (vehicle ? 16 : 12) && dx < (vehicle ? 4.2 : 3) && g.v > 6) {
+      if (vehicle || o.kind === "pedestrian") {
+        o.reacted = true;
+        g.sounds.push(vehicle ? "honk" : "yell");
+        if (o.kind === "pedestrian") pop(g, "HEY! WATCH IT!", "info");
+      }
+    }
     const clearance = o.kind === "tractor" ? 2.6 : vehicle ? CAR_CLEARANCE : o.kind === "stream" ? 0.12 : o.kind === "gravel" ? 0.08 : o.kind === "barrel" ? 0.9 : o.hopable ? 0.45 : o.kind === "pedestrian" ? 1.85 : o.kind === "flamingo" ? 1.7 : 1.1;
     if (dz < o.d / 2 + 0.6 && dx < o.w / 2 + 0.35) {
       if (g.y > clearance) { o.jumped = true; continue; }
@@ -347,7 +385,7 @@ export function step(g: Game, inp: Input, dtRaw: number) {
       g.combo = 0; g.risk = 1; g.shake = 1;
       g.sounds.push("crash");
       pop(g, `WIPEOUT! -${dmg}% cargo`, "bad");
-      if (g.damage >= 100) { g.phase = "over"; return; }
+      if (g.damage >= 100) { g.phase = "over"; g.endReason = "damage"; return; }
     } else if (!o.passed && o.s < g.s - o.d / 2 - 0.6) {
       o.passed = true;
       if (o.jumped) {

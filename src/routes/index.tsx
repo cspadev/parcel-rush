@@ -74,8 +74,8 @@ function GamePage() {
       {(phase === "over" || phase === "win") && (
         <div className="absolute inset-0 grid place-items-center overflow-y-auto bg-hud/50 p-4">
           <div className={`${panel} w-full max-w-md p-6 text-center`}>
-            <h2 className={`font-display text-4xl ${phase === "win" ? "text-primary" : "text-destructive"}`}>{phase === "win" ? "DELIVERED!" : "CARGO WRECKED"}</h2>
-            <p className="mt-1 text-sm opacity-80">{phase === "win" ? `Finished the route in ${s.time.toFixed(1)}s with a condition bonus.` : `Your parcels gave out ${Math.round(s.s)} m into the route.`}</p>
+            <h2 className={`font-display text-4xl ${phase === "win" ? "text-primary" : "text-destructive"}`}>{phase === "win" ? "DELIVERED!" : s.endReason === "time" ? "TIME'S UP" : "CARGO WRECKED"}</h2>
+            <p className="mt-1 text-sm opacity-80">{phase === "win" ? `Finished the route in ${s.time.toFixed(1)}s with a condition bonus.` : s.endReason === "time" ? `You missed the ${Math.min(s.trackLength, s.checkpoint * 600)} m checkpoint. Sprint and keep moving!` : `Your parcels gave out ${Math.round(s.s)} m into the route.`}</p>
             <div className="mt-4 grid grid-cols-2 gap-2">
               {[["Top Speed", `${Math.round(s.topSpeed)} km/h`], ["Tips Earned", `$${s.tips}`], ["Perfect Deliveries", `${s.perfect} / ${s.delivered}`], ["Risk Score", `${s.riskScore}`]].map(([k, v]) => (
                 <div key={k} className="rounded-lg bg-muted/20 p-3"><div className="text-xs uppercase opacity-75">{k}</div><div className="font-display text-2xl">{v}</div></div>
