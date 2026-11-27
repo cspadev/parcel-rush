@@ -10,7 +10,7 @@ describe("single throw and selectable rides", () => {
     }
   });
   it("one-button throwing saves parcels when no drop-off is in range", () => {
-    const g = newGame(1); g.targets = [{ id: 1, s: 36, side: -1, kind: "mailbox", delivered: false }];
+    const g = newGame(1); g.targets = [{ id: 1, s: 70, side: -1, kind: "mailbox", delivered: false }];
     g.x = 3; g.combo = 4; autoToss(g);
     expect(g.lastToss).toBe(null); expect(g.combo).toBe(4); expect(g.packages).toBe(14); expect(g.delivered).toBe(0);
   });
@@ -27,7 +27,7 @@ describe("single throw and selectable rides", () => {
     const zoo = newGame(1, "zoo"), village = newGame(1, "village");
     expect(zoo.trackLength).toBe(3000); expect(village.trackLength).toBe(3000);
     expect(zoo.targets.every((t) => t.kind === "kiosk")).toBe(true);
-    expect(village.targets.every((t) => t.kind === "porch")).toBe(true);
+    expect(village.targets.every((t) => t.kind === "mailbox")).toBe(true);
     expect(zoo.obstacles.some((o) => o.kind === "flamingo")).toBe(true);
     for (const kind of ["tractor", "pickup", "barrel", "dog"]) expect(village.obstacles.some((o) => o.kind === kind)).toBe(true);
   });
@@ -70,8 +70,8 @@ describe("delivery rules", () => {
       step(g, idle, 0.016); expect(g.damage).toBe(y === 0 ? 16 : 0);
     }
   });
-  it("assisted throws reach both sides from 35m ahead to 8m behind, without making them perfect", () => {
-    for (const distance of [-8, 0, 25, 35]) {
+  it("assisted throws reach both sides from 55m ahead to 8m behind, without making them perfect", () => {
+    for (const distance of [-8, 0, 25, 55]) {
       const g = newGame(1); g.s = 100;
       g.targets = [{ id: 1, s: g.s + distance, side: -1, kind: "mailbox", delivered: false }];
       autoToss(g); expect(g.delivered).toBe(1); expect(g.perfect).toBe(0); expect(g.packages).toBe(13);

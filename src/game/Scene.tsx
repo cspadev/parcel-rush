@@ -129,14 +129,14 @@ function DeliveryBeacon({ g }: { g: Game }) {
     const target = upcomingDelivery(g);
     marker.visible = Boolean(target && g.phase === "run");
     if (!target) return;
-    marker.position.set(target.side * TARGET_X, height(target.s, g.level) + 6.5, -target.s);
+    marker.position.set(target.side * TARGET_X, roadSurfaceHeight(target.s, g.level) + 6.5, -target.s);
     marker.quaternion.copy(camera.quaternion);
     const color = assistedDelivery(g)?.id === target.id ? MARKER_CYAN : MARKER_MAGENTA;
     arrow.current?.color.copy(color); halo.current?.color.copy(color); echo.current?.color.copy(color); beam.current?.color.copy(color);
     const wave = Math.sin(g.time * 5.5);
     if (floating.current) {
-      floating.current.position.y = wave * 0.65;
-      const pulse = 1.08 + Math.sin(g.time * 9) * 0.1;
+      // Steady position: only glow and size pulse, so the drop-off never looks like it hops.
+      const pulse = 1.08 + Math.sin(g.time * 4) * 0.06;
       floating.current.scale.setScalar(pulse);
     }
     if (halo.current) halo.current.opacity = 0.3 + (wave + 1) * 0.12;
@@ -302,7 +302,7 @@ function Targets({ g }: { g: Game }) {
     });
   });
   return <>{g.targets.map((t, i) => (
-    <group key={t.id} position={[t.side * TARGET_X, height(t.s, g.level), -t.s]}>
+    <group key={t.id} position={[t.side * TARGET_X, roadSurfaceHeight(t.s, g.level), -t.s]}>
       <TargetModel t={t} />
       <mesh position={[0, 0.06, 0]} rotation={[-Math.PI / 2, 0, 0]}>
         <ringGeometry args={[1.3, 1.7, 32]} />
@@ -327,7 +327,7 @@ function Rider({ g }: { g: Game }) {
     const flight = g.lastToss?.flight;
     if (p.visible && flight) {
       const fromY = height(flight.s, g.level) + flight.y + 1.6;
-      const toY = height(flight.targetS, g.level) + 0.5;
+      const toY = roadSurfaceHeight(flight.targetS, g.level) + 0.5;
       p.position.set(flight.x + (flight.targetX - flight.x) * k, fromY + (toY - fromY) * k + Math.sin(k * Math.PI) * 2.2, -(flight.s + (flight.targetS - flight.s) * k));
       p.rotation.set(k * 9, k * 6, 0);
     }
@@ -473,6 +473,7 @@ export function GameScene({ g, onReady }: { g: Game; onReady: () => void }) {
       </Environment>
       <Suspense fallback={null}><Ground g={g} /><Scenery g={g} /><DetailedStreet g={g} /><AssetsReady onReady={onReady} /></Suspense>
       <Targets g={g} />
+      {g.level === "village" || g.level === "all" ? <VillageProps g={g} /> : null}
       <Suspense fallback={null}><DetailedObstacles g={g} /></Suspense>
       <DeliveryBeacon g={g} />
       <RefillStops g={g} portal={portal} />
@@ -482,4 +483,34 @@ export function GameScene({ g, onReady }: { g: Game; onReady: () => void }) {
     </Canvas>
     </div>
   );
+}
+
+// Countryside verges: rail fences and round hay bales so the village is not a bare dirt strip.
+function VillageProps({ g }: { g: Game }) {
+  const posts = useRef<THREE.InstancedMesh>(null); const rails = useRef<THREE.InstancedMesh>(null); const bales = useRef<THREE.InstancedMesh>(null);
+  const data = useMemo(() => {
+    const p: [number, number, number][] = []; const r: [number, number, number, number][] = []; const b: [number, number, number, number][] = [];
+    for (let s = 0; s < g.trackLength; s += 4) {
+      if (worldAt(s, g.level) !== "village") continue;
+      for (const side of [-1, 1]) {
+        const x = side * 9.6; const h = height(s, g.level); const h2 = height(s + 4, g.level);
+        p.push([x, h, -s]);
+        r.push([x, (h + h2) / 2, -(s + 2), Math.atan2(h2 - h, 4)]);
+        if (seeded(s * 0.37 + side) > 0.82) b.push([side * (13 + seeded(s + side * 7) * 9), h, -s, seeded(s * 1.3) * Math.PI]);
+      }
+    }
+    return { p, r, b };
+  }, [g.level, g.trackLength]);
+  useEffect(() => {
+    const m = new THREE.Matrix4(); const q = new THREE.Quaternion(); const e = new THREE.Euler(); const v = new THREE.Vector3(); const one = new THREE.Vector3(1, 1, 1);
+    data.p.forEach(([x, y, z], i) => { m.compose(v.set(x, y + 0.6, z), q.identity(), one); posts.current?.setMatrixAt(i, m); });
+    data.r.forEach(([x, y, z, a], i) => { m.compose(v.set(x, y + 0.85, z), q.setFromEuler(e.set(a, 0, 0)), one); rails.current?.setMatrixAt(i, m); });
+    data.b.forEach(([x, y, z, a], i) => { m.compose(v.set(x, y + 0.7, z), q.setFromEuler(e.set(0, a, Math.PI / 2)), one); bales.current?.setMatrixAt(i, m); });
+    for (const ref of [posts, rails, bales]) if (ref.current) { ref.current.instanceMatrix.needsUpdate = true; ref.current.computeBoundingSphere(); }
+  }, [data]);
+  return <>
+    <instancedMesh ref={posts} args={[undefined, undefined, data.p.length]} castShadow><boxGeometry args={[0.14, 1.2, 0.14]} /><meshStandardMaterial color="#6b4a2c" roughness={0.95} /></instancedMesh>
+    <instancedMesh ref={rails} args={[undefined, undefined, data.r.length]} castShadow><boxGeometry args={[0.06, 0.12, 4.05]} /><meshStandardMaterial color="#8a6440" roughness={0.95} /></instancedMesh>
+    <instancedMesh ref={bales} args={[undefined, undefined, data.b.length]} castShadow receiveShadow><cylinderGeometry args={[0.7, 0.7, 1.2, 18]} /><meshStandardMaterial color="#d8b860" roughness={1} /></instancedMesh>
+  </>;
 }

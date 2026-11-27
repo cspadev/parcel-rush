@@ -45,7 +45,7 @@ export const MAX_RISK = 5;
 export const BASE_TIP = 10;
 export const START_PACKAGES = 14;
 export const REFILL_INTERVAL = 600;
-export const ASSIST_AHEAD = 35;
+export const ASSIST_AHEAD = 55;
 export const ASSIST_BEHIND = 8;
 export const BOOST_DURATION = 2.4;
 export const BOOST_COOLDOWN = 6;
@@ -186,7 +186,7 @@ export function generate(seed: number, level: LevelId = "city") {
   for (let offset = 0; offset < length; offset += TRACK_LENGTH) for (let i = 0; i < START_PACKAGES; i++) {
     const s = offset + 120 + i * ((TRACK_LENGTH - 200) / START_PACKAGES) + r() * 40;
     const world = worldAt(s, level);
-    targets.push({ id: targets.length, s, side: r() < 0.5 ? -1 : 1, kind: world === "zoo" ? "kiosk" : world === "village" ? "porch" : kinds[zoneAt(s)] ?? "porch", delivered: false });
+    targets.push({ id: targets.length, s, side: r() < 0.5 ? -1 : 1, kind: world === "zoo" ? "kiosk" : world === "village" ? "mailbox" : kinds[zoneAt(s)] ?? "porch", delivered: false });
   }
   return { obstacles, targets };
 }

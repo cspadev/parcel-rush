@@ -44,3 +44,4 @@ use the editor.
 - All 3D HTML signs use the scene's dedicated overlay portal instead of the Canvas-managed DOM, preventing label cleanup errors during world changes.
 - Destination markers are narrow camera-facing 3D arrows, not HTML panels, so they leave the road view clear.
 - Speed blur is presentation-only, applied to the Canvas via a frame-updated CSS variable; HUD stays sharp and reduced-motion disables it without altering physics.
+- Delivery targets and their markers sit on roadSurfaceHeight (the tessellated road), not raw height(), so they never float or clip on rolling hills; markers pulse but do not bob.
