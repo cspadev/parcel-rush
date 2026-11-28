@@ -471,7 +471,8 @@ export function GameScene({ g, onReady }: { g: Game; onReady: () => void }) {
         <Lightformer intensity={2} position={[0, 5, 0]} scale={[10, 10, 1]} rotation-x={Math.PI / 2} />
         <Lightformer intensity={1} color="#ffd9a0" position={[-5, 1, -1]} rotation-y={Math.PI / 2} scale={[20, 1, 1]} />
       </Environment>
-      <Suspense fallback={null}><Ground g={g} /><Scenery g={g} /><DetailedStreet g={g} /><AssetsReady onReady={onReady} /></Suspense>
+      <Suspense fallback={null}><Ground g={g} /><Scenery g={g} /><AssetsReady onReady={onReady} /></Suspense>
+      <DetailedStreet g={g} />
       <Targets g={g} />
       {g.level === "village" || g.level === "all" ? <VillageProps g={g} /> : null}
       <Suspense fallback={null}><DetailedObstacles g={g} /></Suspense>

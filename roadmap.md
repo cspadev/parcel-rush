@@ -42,3 +42,9 @@
 - [x] Add visible checkpoint countdowns and compact low-time warnings; test expiry and checkpoint extension.
 - [x] Verify desktop/mobile layout, weather transitions, reactions, checkpoint rules and rendering; 38 tests pass and touch delivery reads back correctly.
 - [x] Replace crude zoo trees with detailed CC0 foliage, denser roadside placement and matching lighting/materials.
+
+# Stable houses and clear mailboxes
+- [x] Anchor houses and trees at permanent world stations instead of shifting them as the rider advances.
+- [x] Keep actual rotated building bounds behind delivery stops in City, Village and All.
+- [x] Run placement regressions and inspect live City/desktop and Village/phone-size rides; 39 tests and both delivery readbacks pass, with mailboxes visibly clear of buildings.
+- [x] Inspect remaining primitive obstacle rendering: curbs use a plain box, streams/gravel use textured planes, while other obstacle types use imported models; identified to the user without changing gameplay.

@@ -28,6 +28,7 @@ import barn from "@/assets/models/hay-barn.glb.asset.json";
 import apple from "@/assets/models/red-apple.glb.asset.json";
 import elephant from "@/assets/models/elephant.glb.asset.json";
 import giraffe from "@/assets/models/giraffe.glb.asset.json";
+import { buildingOffset, roadSurfaceHeight, streetStations } from "./presentation";
 
 const decoders = new WeakMap<THREE.WebGLRenderer, KTX2Loader>();
 function useModelAsset(url: string) {
@@ -157,29 +158,32 @@ export function DetailedCyclist({ g }: { g: Game }) {
   </group>;
 }
 
-function StreetModel({ source, index, g, tree }: { source: THREE.Object3D; index: number; g: Game; tree: boolean }) {
-  const model = useMemo(() => copyModel(source, tree ? 8 + index % 3 : 13 + index % 4), [source, tree, index]);
-  const root = useRef<THREE.Group>(null);
-  useFrame(() => {
-    if (!root.current) return;
-    const side = index % 2 ? -1 : 1;
-    const spacing = tree ? 16 : 32;
-    const s = (Math.floor(g.s / spacing) - 1 + Math.floor(index / 2)) * spacing;
-    const zone = zoneAt(s); const world = worldAt(s, g.level);
-    root.current.visible = tree || (world === "village") || (world === "city" && (zone === 0 || zone === 1 || zone === 4));
-    root.current.position.set(side * (tree ? world === "zoo" ? 11 + (index % 3) * 0.5 : 10.5 : 19), height(s, g.level), -s);
-    root.current.rotation.y = tree ? index * 1.73 : side * Math.PI / 2;
-  });
-  return <group ref={root}><primitive object={model} /></group>;
+function StreetModel({ url, s, side, g, tree }: { url: string; s: number; side: -1 | 1; g: Game; tree: boolean }) {
+  const source = useModel(url);
+  const variant = Math.abs(Math.floor(s / (tree ? 16 : 32)) * 2 + (side === 1 ? 0 : 1));
+  const model = useMemo(() => {
+    const copy = copyModel(source, tree ? 8 + variant % 3 : 13 + variant % 4);
+    copy.rotation.y = tree ? variant * 1.73 : side * Math.PI / 2;
+    copy.updateMatrixWorld(true);
+    return copy;
+  }, [source, tree, variant, side]);
+  const x = useMemo(() => {
+    if (tree) return side * (worldAt(s, g.level) === "zoo" ? 11 + (variant % 3) * 0.5 : 10.5);
+    const bounds = new THREE.Box3().setFromObject(model);
+    return buildingOffset(side, bounds.min.x, bounds.max.x);
+  }, [model, tree, side, s, g.level, variant]);
+  return <group name={`${tree ? "street-tree" : "street-building"}:${s}:${side}`} position={[x, roadSurfaceHeight(s, g.level), -s]} dispose={null}><primitive object={model} /></group>;
 }
 
 export function DetailedStreet({ g }: { g: Game }) {
-  const building = useModel(apartment.url);
-  const farm = useModel(barn.url);
-  const tree = useModel(aspen.url);
+  const [, refresh] = useState(0);
+  useEffect(() => { const id = setInterval(() => refresh((n) => n + 1), 200); return () => clearInterval(id); }, []);
   return <>
-    {Array.from({ length: 12 }, (_, i) => <StreetModel key={`b${i}`} source={worldAt(g.s, g.level) === "village" ? farm : building} index={i} g={g} tree={false} />)}
-    {Array.from({ length: 28 }, (_, i) => <StreetModel key={`t${i}`} source={tree} index={i} g={g} tree />)}
+    {streetStations(g.s, 32).filter((s) => {
+      const world = worldAt(s, g.level), zone = zoneAt(s);
+      return s <= g.trackLength && (world === "village" || (world === "city" && (zone === 0 || zone === 1 || zone === 4)));
+    }).flatMap((s) => ([-1, 1] as const).map((side) => <Suspense key={`b:${s}:${side}`} fallback={null}><StreetModel url={worldAt(s, g.level) === "village" ? barn.url : apartment.url} s={s} side={side} g={g} tree={false} /></Suspense>))}
+    {streetStations(g.s, 16).filter((s) => s <= g.trackLength).flatMap((s) => ([-1, 1] as const).map((side) => <Suspense key={`t:${s}:${side}`} fallback={null}><StreetModel url={aspen.url} s={s} side={side} g={g} tree /></Suspense>))}
   </>;
 }
 
