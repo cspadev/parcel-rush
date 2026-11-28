@@ -46,3 +46,5 @@ use the editor.
 - Speed blur is presentation-only, applied to the Canvas via a frame-updated CSS variable; HUD stays sharp and reduced-motion disables it without altering physics.
 - Delivery targets and their markers sit on roadSurfaceHeight (the tessellated road), not raw height(), so they never float or clip on rolling hills; markers pulse but do not bob.
 - Street models use absolute station/side keys and station-based variants, loading individually beyond the fog and unloading behind the camera; rotated bounds determine facade setback so recycling never moves visible houses or buries delivery stops, and asset loading cannot hide the road.
+- Opening descents share a named height profile in the simulation; All derives offsets from world endpoints so new hills cannot break terrain continuity.
+- Animal collision reactions are species-specific simulation sound events emitted only after a grounded hit; the audio mixer selects recordings and preserves mute behavior.

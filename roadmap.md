@@ -48,3 +48,8 @@
 - [x] Keep actual rotated building bounds behind delivery stops in City, Village and All.
 - [x] Run placement regressions and inspect live City/desktop and Village/phone-size rides; 39 tests and both delivery readbacks pass, with mailboxes visibly clear of buildings.
 - [x] Inspect remaining primitive obstacle rendering: curbs use a plain box, streams/gravel use textured planes, while other obstacle types use imported models; identified to the user without changing gameplay.
+
+# Animal reactions and downhill worlds
+- [x] Play distinct animal sounds once on collision, without sounding on cleared jumps; recorded dog bark and comic bird squawk, synthesized goose honk.
+- [x] Add steep fast downhill stretches to Zoo and Village, preserving continuous All transitions.
+- [x] Test collision sounds and downhill speeds; 45 tests pass, live Zoo/Village rides reach about 126/130 km/h while coasting, collision playback and nonzero audio output confirmed, and desktop/phone-size screenshots inspected. Sound quality and device smoothness require hardware.

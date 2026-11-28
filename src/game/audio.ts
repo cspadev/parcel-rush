@@ -3,6 +3,8 @@ import heyAsset from "@/assets/audio/pedestrian-hey.ogg.asset.json";
 import hornAsset from "@/assets/audio/car-horn.ogg.asset.json";
 import rainAsset from "@/assets/audio/rain-loop.ogg.asset.json";
 import thunderAsset from "@/assets/audio/thunder.ogg.asset.json";
+import dogAsset from "@/assets/audio/dog-bark.ogg.asset.json";
+import birdAsset from "@/assets/audio/bird-squawk.ogg.asset.json";
 
 let ctx: AudioContext | null = null;
 let master: GainNode, windGain: GainNode, windFilter: BiquadFilterNode, rainGain: GainNode, analyser: AnalyserNode;
@@ -10,7 +12,7 @@ let muted = false;
 let chainT = 0;
 let rainStarted = false;
 const buffers = new Map<SoundEvent, AudioBuffer>();
-const recordedUrls = { yell: heyAsset.url, honk: hornAsset.url, thunder: thunderAsset.url } satisfies Partial<Record<SoundEvent, string>>;
+const recordedUrls = { yell: heyAsset.url, honk: hornAsset.url, thunder: thunderAsset.url, bark: dogAsset.url, "flamingo-call": birdAsset.url } satisfies Partial<Record<SoundEvent, string>>;
 
 async function decode(url: string) {
   if (!ctx) throw new Error("Audio is not initialized");
@@ -80,16 +82,30 @@ function noise(dur: number, freq: number, vol = 0.4, type: BiquadFilterType = "l
   const g = ctx.createGain(); g.gain.value = vol; s.connect(f).connect(g).connect(master); s.start(t);
 }
 
-function recording(event: SoundEvent, volume: number) {
+function recording(event: SoundEvent, volume: number, rate = 1) {
   const buffer = buffers.get(event);
   if (!ctx || !buffer) return false;
   const source = ctx.createBufferSource(); const gain = ctx.createGain();
-  source.buffer = buffer; gain.gain.value = volume;
+  source.buffer = buffer; gain.gain.value = volume; source.playbackRate.value = rate;
   source.connect(gain).connect(master); source.start();
   return true;
 }
 
 export function play(e: SoundEvent) {
+  if (e === "bark") {
+    if (!recording(e, 0.95)) { noise(0.22, 900, 0.25, "bandpass"); tone(165, 0.24, "sawtooth", 0.15, 85); }
+    return;
+  }
+  if (e === "goose-call") {
+    // Nasal honk fallback: no suitable CC0 goose recording could be downloaded.
+    tone(210, 0.4, "sawtooth", 0.18, 120); tone(420, 0.32, "triangle", 0.1, 270);
+    noise(0.18, 1100, 0.1, "bandpass");
+    return;
+  }
+  if (e === "flamingo-call") {
+    if (!recording(e, 0.85, 0.9)) { tone(650, 0.35, "sawtooth", 0.12, 310); noise(0.2, 1600, 0.15, "bandpass"); }
+    return;
+  }
   if (e === "honk") {
     if (!recording(e, 0.75)) { tone(370, 0.38, "square", 0.12); tone(440, 0.34, "square", 0.09); }
     return;

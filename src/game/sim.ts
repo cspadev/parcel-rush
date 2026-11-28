@@ -57,6 +57,15 @@ export const CHECKPOINT_TIME = 40;
 export const LOW_TIME_WARNING = 10;
 export const WEATHER_DURATION = { sun: 38, rain: 28, storm: 24 } as const;
 export type Weather = keyof typeof WEATHER_DURATION;
+export const DOWNHILL_LENGTH = 600;
+export const DOWNHILL_DROP = 210;
+const DOWNHILL_WAVE = 16;
+
+function openingDescent(s: number) {
+  if (s >= DOWNHILL_LENGTH) return 0;
+  const u = s / DOWNHILL_LENGTH;
+  return DOWNHILL_DROP * (1 - u) + DOWNHILL_WAVE * Math.sin(2 * Math.PI * u);
+}
 
 export type ObKind =
   | "car" | "pedestrian" | "mower" | "goose" | "flamingo" | "cart"
@@ -73,7 +82,7 @@ export interface Target {
   delivered: boolean; result?: "perfect" | "good" | "miss";
 }
 export interface Popup { id: number; text: string; tone: "good" | "great" | "bad" | "info"; t: number }
-export type SoundEvent = "toss" | "chime" | "good" | "crash" | "clang" | "shatter" | "hop" | "land" | "nearmiss" | "zone" | "honk" | "yell" | "thunder";
+export type SoundEvent = "toss" | "chime" | "good" | "crash" | "clang" | "shatter" | "hop" | "land" | "nearmiss" | "zone" | "honk" | "yell" | "thunder" | "bark" | "goose-call" | "flamingo-call";
 
 export interface Game {
   level: LevelId; trackLength: number; packageCount: number;
@@ -102,16 +111,17 @@ function rng(seed: number) {
 export function height(s: number, level: LevelId = "city"): number {
   if (level === "all") {
     if (s <= TRACK_LENGTH) return height(s, "city");
-    if (s <= TRACK_LENGTH * 2) return -177 + height(s - TRACK_LENGTH, "zoo");
-    return -249 + height(s - TRACK_LENGTH * 2, "village");
+    const zooOffset = height(TRACK_LENGTH, "city") - height(0, "zoo");
+    if (s <= TRACK_LENGTH * 2) return zooOffset + height(s - TRACK_LENGTH, "zoo");
+    const villageOffset = zooOffset + height(TRACK_LENGTH, "zoo") - height(0, "village");
+    return villageOffset + height(s - TRACK_LENGTH * 2, "village");
   }
   const c = Math.max(0, Math.min(TRACK_LENGTH, s));
-  if (level === "zoo") return -c * 0.024 + Math.sin(c / 150) * Math.sin(c / TRACK_LENGTH * Math.PI) * 4;
-  if (level === "village") return -c / 60 + Math.sin(c / 170) * Math.sin(c / TRACK_LENGTH * Math.PI) * 9;
+  if (level === "zoo") return openingDescent(c) - c * 0.024 + Math.sin(c / 150) * Math.sin(c / TRACK_LENGTH * Math.PI) * 4;
+  if (level === "village") return openingDescent(c) - c / 60 + Math.sin(c / 170) * Math.sin(c / TRACK_LENGTH * Math.PI) * 9;
   if (c < 600) {
     // A gentle crest, a frightening 52% chute, then a smooth run-out.
-    const u = c / 600;
-    return 210 * (1 - u) + 16 * Math.sin(2 * Math.PI * u);
+    return openingDescent(c);
   }
   if (c < 1200) return 0;
   if (c < 1800) return Math.sin(((c - 1200) / 600) * Math.PI * 3) * 3;
@@ -384,6 +394,9 @@ export function step(g: Game, inp: Input, dtRaw: number) {
       g.v *= vehicle ? 0.3 : 0.55;
       g.combo = 0; g.risk = 1; g.shake = 1;
       g.sounds.push("crash");
+      if (o.kind === "dog") g.sounds.push("bark");
+      else if (o.kind === "goose") g.sounds.push("goose-call");
+      else if (o.kind === "flamingo") g.sounds.push("flamingo-call");
       pop(g, `WIPEOUT! -${dmg}% cargo`, "bad");
       if (g.damage >= 100) { g.phase = "over"; g.endReason = "damage"; return; }
     } else if (!o.passed && o.s < g.s - o.d / 2 - 0.6) {

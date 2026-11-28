@@ -1,6 +1,39 @@
 import { describe, it, expect } from "vitest";
 import { grade, tipFor, newGame, step, toss, autoToss, worldAt, SWEET, START_PACKAGES, slope, height, BOOST_DURATION, jumpVelocity, generate, WEATHER_DURATION, CHECKPOINT_TIME } from "./sim";
 const idle = { left: false, right: false, up: false, down: false, hop: false, tossL: false, tossR: false };
+describe("animal collisions and fast downhill worlds", () => {
+  for (const [kind, sound] of [["dog", "bark"], ["goose", "goose-call"], ["flamingo", "flamingo-call"]] as const) {
+    it(`${kind} sounds once on collision, but not on a cleared jump`, () => {
+      for (const y of [0, 3]) {
+        const g = newGame(1); g.phase = "run"; g.s = 700; g.v = 6; g.y = y;
+        g.obstacles = [{ id: 1, kind, s: 700.5, x: g.x, vs: 0, vx: 0, w: 0.8, d: 1, hopable: false, hit: false, passed: false }];
+        step(g, idle, 0.016);
+        expect(g.sounds.filter((event) => event === sound)).toHaveLength(y === 0 ? 1 : 0);
+        expect(g.damage).toBe(y === 0 ? 16 : 0);
+        g.sounds.length = 0;
+        step(g, idle, 0.016);
+        expect(g.sounds).not.toContain(sound);
+      }
+    });
+  }
+  for (const level of ["zoo", "village"] as const) {
+    it(`${level} has a steep opening and reaches 100 km/h while coasting`, () => {
+      expect(height(0, level) - height(600, level)).toBeGreaterThan(200);
+      expect(slope(300, level)).toBeLessThan(-0.5);
+      const g = newGame(1, level); g.phase = "run"; g.obstacles = [];
+      for (let i = 0; i < 25 * 60; i++) step(g, idle, 1 / 60);
+      expect(g.topSpeed).toBeGreaterThan(100);
+      expect(g.phase).toBe("run");
+    });
+  }
+  it("All keeps continuous heights and includes steep Zoo and Village descents", () => {
+    for (const boundary of [3000, 6000]) {
+      expect(height(boundary - 0.00001, "all")).toBeCloseTo(height(boundary + 0.00001, "all"), 3);
+      expect(slope(boundary + 300, "all")).toBeLessThan(-0.5);
+      expect(height(boundary, "all") - height(boundary + 600, "all")).toBeGreaterThan(200);
+    }
+  });
+});
 describe("single throw and selectable rides", () => {
   it("one throw chooses the nearest forward target on either side", () => {
     for (const side of [-1, 1] as const) {
