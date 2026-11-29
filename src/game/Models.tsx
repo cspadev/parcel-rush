@@ -265,7 +265,7 @@ function ObstacleInstance({ o, g }: { o: Obstacle; g: Game }) {
     const vehicle = o.kind === "car" || o.kind === "tractor" || o.kind === "pickup";
     const facing = vehicle ? (o.vx ? Math.sign(o.vx) * Math.PI / 2 : o.towStop !== undefined ? Math.PI : 0) : o.vx ? Math.sign(o.vx) * Math.PI / 2 : Math.PI;
     r.position.set(o.x, height(o.s, g.level) + (o.hit && !surface ? 0.6 : 0), -o.s);
-    r.rotation.set(vehicle && !o.vx ? Math.atan(slope(o.s, g.level)) * (o.towStop !== undefined ? -1 : 1) : 0, surface ? 0 : facing, o.hit && !surface ? Math.min(1.6, g.time % 3) : 0);
+    r.rotation.set(vehicle && !o.vx ? Math.atan(slope(o.s, g.level)) : 0, surface ? 0 : facing, o.hit && !surface ? Math.min(1.6, g.time % 3) : 0);
   });
   return <group ref={root}>
     {o.kind === "stream" || o.kind === "gravel" ? <SurfaceHazard o={o} g={g} /> : o.kind === "curb" ? <mesh position={[0, 0.15, 0]} castShadow receiveShadow><boxGeometry args={[4.5, 0.3, 0.6]} /><meshStandardMaterial color="silver" roughness={0.95} /></mesh> : <ImportedObstacle o={o} g={g} />}
