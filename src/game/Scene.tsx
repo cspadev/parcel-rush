@@ -10,7 +10,7 @@ import asphalt from "@/assets/textures/asphalt-Diffuse.jpg.asset.json";
 import asphaltNormal from "@/assets/textures/asphalt-nor_gl.jpg.asset.json";
 import asphaltRough from "@/assets/textures/asphalt-Rough.jpg.asset.json";
 import { play, updateAudio } from "./audio";
-import { roadSurfaceHeight, speedBlur, upcomingDelivery } from "./presentation";
+import { buildingGround, roadSurfaceHeight, speedBlur, upcomingDelivery } from "./presentation";
 import { useState } from "react";
 
 const ZONE_COL = [
@@ -193,7 +193,10 @@ function Scenery({ g }: { g: Game }) {
         const r = seeded(i);
         if (z === 0 || z === 1 || z === 4) {
           const w = 7 + r * 3; const h = (z === 4 ? 12 : 7) + seeded(i + 3) * 7;
-          builds.push([side * (z === 4 ? 24 : 25 + r * 3), height(s, g.level) + h / 2, -s, w, h, pal[Math.floor(seeded(i + 7) * pal.length)] ?? "linen"]);
+          const x = side * (z === 4 ? 24 : 25 + r * 3);
+          const ground = buildingGround(x, s, -w / 2, w / 2, -4, 4, g.level);
+          const fullHeight = h + ground.top - ground.bottom + 0.1;
+          builds.push([x, ground.bottom - 0.1 + fullHeight / 2, -s, w, fullHeight, pal[Math.floor(seeded(i + 7) * pal.length)] ?? "linen"]);
         } else if (r > 0.25 && world !== "zoo") trees.push([side * (11 + r * 10), height(s, g.level), -s]);
       }
 

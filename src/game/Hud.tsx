@@ -1,8 +1,8 @@
 import { cn } from "@/lib/utils";
 import { useEffect, useReducer } from "react";
-import { Package, Gauge, Star, Volume2, VolumeX, MapPin, Check, Circle, Zap, ArrowUp, ArrowDown, ArrowLeft, ArrowRight, MoveUp, Timer, Sun, CloudRain, CloudLightning, AlertTriangle } from "lucide-react";
+import { Package, Gauge, Star, Volume2, VolumeX, MapPin, Check, Circle, Zap, ArrowUp, ArrowDown, ArrowLeft, ArrowRight, MoveUp, Timer, Sun, CloudRain, CloudLightning, AlertTriangle, Hand } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { type Game, SWEET, GREEN, YELLOW, BOOST_DURATION, CHECKPOINT_INTERVAL, LOW_TIME_WARNING, slope, worldName, assistedDelivery } from "./sim";
+import { type Game, SWEET, GREEN, YELLOW, BOOST_DURATION, CHECKPOINT_INTERVAL, LOW_TIME_WARNING, slope, worldName, assistedDelivery, hitchCandidate } from "./sim";
 import { input } from "./input";
 import { isMuted, setMuted } from "./audio";
 import type { Input } from "./sim";
@@ -53,6 +53,8 @@ export function Hud({ g }: { g: Game }) {
           <div className="font-bold">{t ? `${TNAME[t.kind]} · ${t.side < 0 ? "left" : "right"} · ${Math.max(0, Math.round(dz))} m` : "Ride to the next drop"}</div>
           <div className="mt-1 text-xs opacity-75">{worldName(g)}</div>
           {slope(g.s, g.level) < -0.3 && <div className="mt-1 font-bold text-heat">STEEP DESCENT · {Math.round(-slope(g.s, g.level) * 100)}% GRADE</div>}
+          {slope(g.s, g.level) > 0.05 && <div className="mt-1 font-bold text-speed">UPHILL · {Math.round(slope(g.s, g.level) * 100)}% GRADE</div>}
+          {(g.towing !== null || hitchCandidate(g)) && <div className="mt-1 flex items-center gap-1 font-bold text-primary"><Hand className="size-4" />{g.towing !== null ? "HOLDING ON" : "HITCH · HOLD R"}</div>}
           <ul className="mt-1.5 hidden space-y-0.5 text-xs sm:block">
             <li className="flex items-center gap-1.5">{kmh >= 40 ? <Check className="size-3 text-good" /> : <Circle className="size-3" />}Stay above 40 km/h</li>
             <li className="flex items-center gap-1.5">{g.damage < 50 ? <Check className="size-3 text-good" /> : <Circle className="size-3" />}Avoid major damage</li>
@@ -146,7 +148,7 @@ function TouchBtn({ k, label, children, className = "" }: { k: keyof Input; labe
   );
 }
 
-export function TouchControls() {
+export function TouchControls({ g }: { g: Game }) {
   return (
     <div className="pointer-events-auto absolute inset-x-0 bottom-0 hidden items-end justify-between gap-2 p-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] pointer-coarse:flex">
       <div className="grid grid-cols-2 gap-1.5">
@@ -154,6 +156,7 @@ export function TouchControls() {
         <TouchBtn k="left" label="Steer left"><ArrowLeft /></TouchBtn><TouchBtn k="right" label="Steer right"><ArrowRight /></TouchBtn>
       </div>
       <div className="grid grid-cols-2 gap-1.5">
+        {(g.towing !== null || hitchCandidate(g)) && <TouchBtn k="hitch" label="Hold on to car" className="col-span-2 w-full rounded-lg"><span className="flex items-center gap-2"><Hand className="size-6" />HITCH</span></TouchBtn>}
         <TouchBtn k="toss" label="Throw package" className="col-span-2 w-full rounded-lg border-primary bg-primary text-primary-foreground"><span className="flex items-center gap-2"><Package className="size-6" />THROW</span></TouchBtn>
         <TouchBtn k="hop" label="Jump"><MoveUp /></TouchBtn><TouchBtn k="boost" label="Sprint"><Zap /></TouchBtn>
       </div>

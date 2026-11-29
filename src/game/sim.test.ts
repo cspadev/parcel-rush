@@ -1,6 +1,66 @@
 import { describe, it, expect } from "vitest";
 import { grade, tipFor, newGame, step, toss, autoToss, worldAt, SWEET, START_PACKAGES, slope, height, BOOST_DURATION, jumpVelocity, generate, WEATHER_DURATION, CHECKPOINT_TIME } from "./sim";
 const idle = { left: false, right: false, up: false, down: false, hop: false, tossL: false, tossR: false };
+describe("uphill car hitching", () => {
+  function setup(stop = 850) {
+    const g = newGame(1); g.phase = "run"; g.s = 700; g.x = 2.2; g.v = 12;
+    g.obstacles = [{ id: 900, kind: "car", s: 708, x: 2.2, vs: 18, vx: 0, w: 2, d: 4.2, hopable: false, hit: false, passed: false, towStop: stop }];
+    return g;
+  }
+  it("adds a climb after each world's fast opening descent", () => {
+    for (const level of ["city", "zoo", "village"] as const) {
+      expect(height(1100, level) - height(700, level)).toBeGreaterThan(30);
+      expect(slope(900, level)).toBeGreaterThan(0.1);
+      expect(height(0, level) - height(600, level)).toBeGreaterThanOrEqual(210);
+    }
+  });
+  it("holding hitch follows a moving car uphill without cargo damage", () => {
+    const g = setup();
+    step(g, { ...idle, hitch: true }, 0.05);
+    expect(g.towing).toBe(900); expect(g.v).toBe(18);
+    for (let i = 0; i < 60; i++) step(g, { ...idle, hitch: true }, 0.05);
+    expect(g.s).toBeCloseTo(758.9); expect(g.x).toBe(2.2); expect(g.damage).toBe(0);
+    expect((g.obstacles[0]?.s ?? 0) - g.s).toBe(4);
+  });
+  it("drivers stop before or at the summit and force the player to pedal alone", () => {
+    for (const stop of [850, 1000, 1100]) {
+      const g = setup(stop); g.s = stop - 5;
+      const car = g.obstacles[0]; if (!car) throw new Error("Missing car"); car.s = stop - 1;
+      step(g, { ...idle, hitch: true }, 0.05);
+      expect(g.towing).toBe(900);
+      for (let i = 0; i < 20; i++) step(g, { ...idle, hitch: true }, 0.05);
+      expect(car.s).toBe(stop); expect(car.vs).toBe(0); expect(car.towStopped).toBe(true);
+      expect(g.towing).toBeNull(); expect(g.damage).toBe(0);
+      const position = g.s;
+      for (let i = 0; i < 60; i++) step(g, { ...idle, up: true, left: true, hitch: true }, 0.05);
+      expect(g.s).toBeGreaterThan(position + 10); expect(g.towing).toBeNull();
+    }
+  });
+  it("letting go, braking, jumping or steering releases the car", () => {
+    for (const action of [{}, { down: true }, { hop: true }, { left: true }, { right: true }]) {
+      const g = setup(); step(g, { ...idle, hitch: true }, 0.05);
+      step(g, { ...idle, hitch: Object.keys(action).length > 0, ...action }, 0.05);
+      expect(g.towing).toBeNull();
+    }
+  });
+  it("does not hitch an oncoming, distant, stopped or airborne car", () => {
+    for (const state of ["oncoming", "distant", "stopped", "airborne"] as const) {
+      const g = setup(); const car = g.obstacles[0]; if (!car) throw new Error("Missing car");
+      if (state === "oncoming") { delete car.towStop; car.vs = -8; }
+      if (state === "distant") car.s += 40;
+      if (state === "stopped") { car.towStopped = true; car.vs = 0; }
+      if (state === "airborne") g.y = 2;
+      step(g, { ...idle, hitch: true }, 0.05); expect(g.towing).toBeNull();
+    }
+  });
+  it("every world has a tow car with a stopping station on its climb", () => {
+    for (const level of ["city", "zoo", "village", "all"] as const) {
+      const cars = generate(4, level).obstacles.filter((o) => o.towStop !== undefined);
+      expect(cars).toHaveLength(level === "all" ? 3 : 1);
+      cars.forEach((car, i) => { expect(car.s).toBe(i * 3000 + 660); expect(car.towStop).toBeGreaterThanOrEqual(i * 3000 + 850); expect(car.towStop).toBeLessThanOrEqual(i * 3000 + 1100); });
+    }
+  });
+});
 describe("animal collisions and fast downhill worlds", () => {
   for (const [kind, sound] of [["dog", "bark"], ["goose", "goose-call"], ["flamingo", "flamingo-call"]] as const) {
     it(`${kind} sounds once on collision, but not on a cleared jump`, () => {

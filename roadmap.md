@@ -1,4 +1,8 @@
 # Faster, richer riding
+- [x] Ground upright houses across their full terrain footprint, including background buildings.
+- [x] Add an uphill section and hold-to-hitch cars that stop before or at the crest.
+- [x] Test terrain/hitch rules: 55 tests pass; live keyboard hitch reads back HOLDING ON, 65 km/h and zero cargo damage.
+- [ ] Verify house appearance and complete live driver-stop/phone flow; sandbox software WebGL repeatedly stalls screenshots and browser checks, so hardware verification remains necessary.
 - [x] Steepen downhill pacing and add a short standing sprint with recovery.
 - [x] Upgrade road surfaces, scenery, lighting, rider animation and chase camera.
 - [x] Verify riding and sprint rules plus desktop/mobile rendering.

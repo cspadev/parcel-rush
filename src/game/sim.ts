@@ -59,7 +59,18 @@ export const WEATHER_DURATION = { sun: 38, rain: 28, storm: 24 } as const;
 export type Weather = keyof typeof WEATHER_DURATION;
 export const DOWNHILL_LENGTH = 600;
 export const DOWNHILL_DROP = 210;
+export const CLIMB_START = 700;
+export const CLIMB_END = 1100;
+export const CLIMB_RISE = 48;
+export const TOW_SPEED = 18;
+export const TOW_GAP = 4;
 const DOWNHILL_WAVE = 16;
+
+function climbHeight(s: number) {
+  if (s <= CLIMB_START || s >= 1200) return 0;
+  const t = s <= CLIMB_END ? (s - CLIMB_START) / (CLIMB_END - CLIMB_START) : (1200 - s) / (1200 - CLIMB_END);
+  return CLIMB_RISE * t * t * (3 - 2 * t);
+}
 
 function openingDescent(s: number) {
   if (s >= DOWNHILL_LENGTH) return 0;
@@ -76,6 +87,8 @@ export interface Obstacle {
   w: number; d: number; hopable: boolean; hit: boolean; passed: boolean;
   jumped?: boolean;
   reacted?: boolean;
+  towStop?: number;
+  towStopped?: boolean;
 }
 export interface Target {
   id: number; s: number; side: -1 | 1; kind: "mailbox" | "porch" | "kiosk";
@@ -96,12 +109,13 @@ export interface Game {
   checkpoint: number; checkpointTime: number; endReason: "damage" | "time" | null;
   weather: Weather; weatherTime: number; nextThunder: number; lightning: number;
   boostTime: number; boostCooldown: number; boostHeld: boolean;
+  towing: number | null;
   obstacles: Obstacle[]; targets: Target[]; popups: Popup[]; sounds: SoundEvent[];
   shake: number; lastToss: { side: -1 | 1; t: number; result: string; flight?: { x: number; s: number; y: number; targetX: number; targetS: number } } | null;
   seed: number;
 }
 
-export interface Input { left: boolean; right: boolean; up: boolean; down: boolean; hop: boolean; tossL: boolean; tossR: boolean; toss?: boolean; boost?: boolean }
+export interface Input { left: boolean; right: boolean; up: boolean; down: boolean; hop: boolean; tossL: boolean; tossR: boolean; toss?: boolean; boost?: boolean; hitch?: boolean }
 
 function rng(seed: number) {
   let a = seed >>> 0;
@@ -117,13 +131,13 @@ export function height(s: number, level: LevelId = "city"): number {
     return villageOffset + height(s - TRACK_LENGTH * 2, "village");
   }
   const c = Math.max(0, Math.min(TRACK_LENGTH, s));
-  if (level === "zoo") return openingDescent(c) - c * 0.024 + Math.sin(c / 150) * Math.sin(c / TRACK_LENGTH * Math.PI) * 4;
-  if (level === "village") return openingDescent(c) - c / 60 + Math.sin(c / 170) * Math.sin(c / TRACK_LENGTH * Math.PI) * 9;
+  if (level === "zoo") return openingDescent(c) + climbHeight(c) - c * 0.024 + Math.sin(c / 150) * Math.sin(c / TRACK_LENGTH * Math.PI) * 4;
+  if (level === "village") return openingDescent(c) + climbHeight(c) - c / 60 + Math.sin(c / 170) * Math.sin(c / TRACK_LENGTH * Math.PI) * 9;
   if (c < 600) {
     // A gentle crest, a frightening 52% chute, then a smooth run-out.
     return openingDescent(c);
   }
-  if (c < 1200) return 0;
+  if (c < 1200) return climbHeight(c);
   if (c < 1800) return Math.sin(((c - 1200) / 600) * Math.PI * 3) * 3;
   if (c < 2400) return -((c - 1800) / 600) * 72;
   return -72 - ((c - 2400) / 600) * 105;
@@ -182,6 +196,9 @@ export function generate(seed: number, level: LevelId = "city") {
     }
   }
   for (let offset = 0; offset < length; offset += TRACK_LENGTH) {
+    add("car", offset + 660, 2.2, TOW_SPEED);
+    const towCar = obstacles[obstacles.length - 1];
+    if (towCar) towCar.towStop = offset + ([850, 1000, CLIMB_END][Math.floor(r() * 3)] ?? CLIMB_END);
     // Wild packs enter from opposite verges in every world, not just the park.
     for (const s of [380, 1120, 2220]) {
       add("dog", offset + s, -5.8, 0, 2);
@@ -214,6 +231,7 @@ export function newGame(seed = Date.now() % 100000, level: LevelId = "city"): Ga
     checkpoint: 1, checkpointTime: CHECKPOINT_TIME, endReason: null,
     weather: "sun", weatherTime: 0, nextThunder: 5, lightning: 0,
     boostTime: 0, boostCooldown: 0, boostHeld: false,
+    towing: null,
   };
 }
 
@@ -284,6 +302,11 @@ export function assistedDelivery(g: Game) {
   return g.targets.filter((t) => !t.delivered && t.s - g.s >= -ASSIST_BEHIND && t.s - g.s <= ASSIST_AHEAD).sort((a, b) => a.s - b.s)[0] ?? null;
 }
 
+export function hitchCandidate(g: Game) {
+  if (g.y > 0 || g.vy > 0) return null;
+  return g.obstacles.find((o) => o.towStop !== undefined && !o.towStopped && !o.hit && o.s - g.s >= TOW_GAP - 0.5 && o.s - g.s <= 12 && Math.abs(o.x - g.x) <= 2.6) ?? null;
+}
+
 export function step(g: Game, inp: Input, dtRaw: number) {
   if (g.phase !== "run") return;
   const dt = Math.min(dtRaw, 0.05);
@@ -313,6 +336,22 @@ export function step(g: Game, inp: Input, dtRaw: number) {
   }
   g.boostHeld = Boolean(inp.boost);
   if (inp.down) g.boostTime = 0;
+  // Tow traffic advances exactly once, including its final braking approach.
+  for (const car of g.obstacles) {
+    if (car.towStop === undefined || car.towStopped || Math.abs(car.s - g.s) > 140) continue;
+    car.vs = Math.min(TOW_SPEED, Math.max(2, (car.towStop - car.s) * 2));
+    car.s = Math.min(car.towStop, car.s + car.vs * dt);
+    if (car.s >= car.towStop) { car.towStopped = true; car.vs = 0; }
+  }
+  let tow = g.obstacles.find((o) => o.id === g.towing) ?? null;
+  if (tow && (!inp.hitch || inp.down || inp.hop || inp.left || inp.right || tow.towStopped || tow.hit)) {
+    if (tow.towStopped) pop(g, "DRIVER STOPPED · PEDAL ON!", "info");
+    g.towing = null; tow = null;
+  }
+  if (!tow && inp.hitch && !inp.down && !inp.hop && !inp.left && !inp.right) {
+    tow = hitchCandidate(g);
+    if (tow) { g.towing = tow.id; g.boostTime = 0; pop(g, "CAUGHT A LIFT!", "good"); }
+  }
   // forward
   const sl = slope(g.s, g.level);
   let a = -GRAVITY * sl * 0.9 - DRAG * g.v * g.v - ROLL;
@@ -322,6 +361,7 @@ export function step(g: Game, inp: Input, dtRaw: number) {
   if (g.y > 0) a = -DRAG * g.v * g.v;
   g.v = Math.max(inp.down ? 0 : 2, g.v + a * dt);
   g.s += g.v * dt;
+  if (tow) { g.v = tow.vs; g.s = tow.s - TOW_GAP; g.x = tow.x; g.vx = 0; }
   while (g.checkpoint * CHECKPOINT_INTERVAL <= g.s && g.checkpoint * CHECKPOINT_INTERVAL < g.trackLength) {
     g.checkpoint++;
     g.checkpointTime = CHECKPOINT_TIME;
@@ -366,7 +406,7 @@ export function step(g: Game, inp: Input, dtRaw: number) {
   // obstacles
   for (const o of g.obstacles) {
     if (Math.abs(o.s - g.s) > 140) continue;
-    o.s += o.vs * dt;
+    if (o.towStop === undefined) o.s += o.vs * dt;
     const ahead = o.s - g.s;
     if (o.kind === "dog" && !o.hit && !o.passed && ahead > 10 && ahead < DOG_NOTICE_DISTANCE) {
       // Commit to the lunge for the final 10m so a late dodge can still escape.
@@ -376,6 +416,7 @@ export function step(g: Game, inp: Input, dtRaw: number) {
     else if (!(o.kind === "car" && o.vs === 0 && o.s - g.s > 35)) o.x += o.vx * dt;
     if (o.kind !== "car" && Math.abs(o.x) > ROAD_HALF) { o.x = Math.sign(o.x) * ROAD_HALF; o.vx = -o.vx; }
     if (o.hit) continue;
+    if (o.id === g.towing) continue;
     const dz = Math.abs(o.s - g.s); const dx = Math.abs(o.x - g.x);
     const vehicle = o.kind === "car" || o.kind === "pickup" || o.kind === "tractor";
     if (!o.reacted && ahead > 0 && ahead < (vehicle ? 16 : 12) && dx < (vehicle ? 4.2 : 3) && g.v > 6) {

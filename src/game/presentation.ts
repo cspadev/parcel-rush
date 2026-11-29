@@ -20,6 +20,25 @@ export function roadSurfaceHeight(s: number, level: LevelId = "city") {
   return height(start, level) * (1 - fraction) + height(start + 3, level) * fraction;
 }
 
+// Match the terrain's raised outer verge, not the road centre height.
+export function terrainSurfaceHeight(x: number, s: number, level: LevelId) {
+  const verge = Math.max(0, Math.min(1, (Math.abs(x) - 9) / 51)) * 0.6;
+  return roadSurfaceHeight(s, level) + verge;
+}
+
+export function buildingGround(x: number, s: number, minX: number, maxX: number, minZ: number, maxZ: number, level: LevelId) {
+  let top = -Infinity;
+  let bottom = Infinity;
+  // Sample every terrain row under the entire rotated footprint.
+  const stations = [s - maxZ, s - minZ];
+  for (let at = Math.ceil((s - maxZ) / 3) * 3; at < s - minZ; at += 3) stations.push(at);
+  for (const at of stations) for (const edge of [minX, maxX]) {
+    const y = terrainSurfaceHeight(x + edge, at, level);
+    top = Math.max(top, y); bottom = Math.min(bottom, y);
+  }
+  return { top, bottom };
+}
+
 export function speedBlur(kmh: number) {
   return Math.max(0, Math.min(1, (kmh - 110) / 30));
 }

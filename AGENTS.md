@@ -48,3 +48,5 @@ use the editor.
 - Street models use absolute station/side keys and station-based variants, loading individually beyond the fog and unloading behind the camera; rotated bounds determine facade setback so recycling never moves visible houses or buries delivery stops, and asset loading cannot hide the road.
 - Opening descents share a named height profile in the simulation; All derives offsets from world endpoints so new hills cannot break terrain continuity.
 - Animal collision reactions are species-specific simulation sound events emitted only after a grounded hit; the audio mixer selects recordings and preserves mute behavior.
+- Ground upright buildings using the maximum tessellated terrain height across their rotated footprint and terrain-following foundation skirts; centre-only placement floats or buries houses on steep grades.
+- Uphill tow cars, stopping stations, hitch eligibility and automatic release live in sim.ts; keyboard and touch share a held hitch input, and tow traffic advances only once per simulation step.

@@ -1,8 +1,24 @@
 import { describe, expect, it } from "vitest";
 import { height, newGame, TARGET_X } from "./sim";
-import { buildingOffset, roadSurfaceHeight, speedBlur, streetStations, upcomingDelivery } from "./presentation";
+import { buildingGround, buildingOffset, roadSurfaceHeight, speedBlur, streetStations, terrainSurfaceHeight, upcomingDelivery } from "./presentation";
 
 describe("road and delivery placement", () => {
+  it("grounds the full house footprint on descents and climbs, not just its centre", () => {
+    for (const level of ["city", "zoo", "village", "all"] as const) for (const s of [300, 900]) {
+      const ground = buildingGround(20, s, -8, 8, -12, 12, level);
+      expect(ground.top - ground.bottom).toBeGreaterThan(2);
+      for (let z = -12; z <= 12; z += 0.5) for (const x of [12, 28]) {
+        const terrain = terrainSurfaceHeight(x, s - z, level);
+        expect(ground.top + 1e-8).toBeGreaterThanOrEqual(terrain);
+        expect(ground.bottom - 1e-8).toBeLessThanOrEqual(terrain);
+      }
+    }
+  });
+  it("includes the terrain's raised outer verge", () => {
+    expect(terrainSurfaceHeight(60, 300, "city")).toBeCloseTo(height(300) + 0.6);
+    expect(terrainSurfaceHeight(-60, 300, "city")).toBeCloseTo(height(300) + 0.6);
+    expect(terrainSurfaceHeight(9, 300, "city")).toBe(height(300));
+  });
   it("keeps houses at the same absolute stations when crossing the former 32m relocation boundary", () => {
     const before = streetStations(319.9, 32);
     const after = streetStations(320.1, 32);

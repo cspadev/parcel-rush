@@ -1,5 +1,5 @@
 import { Suspense, useEffect, useMemo, useRef, useState, type RefObject } from "react";
-import { Html, useGLTF } from "@react-three/drei";
+import { Html, useGLTF, useTexture } from "@react-three/drei";
 import { useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
 import { KTX2Loader } from "three-stdlib";
@@ -28,7 +28,8 @@ import barn from "@/assets/models/hay-barn.glb.asset.json";
 import apple from "@/assets/models/red-apple.glb.asset.json";
 import elephant from "@/assets/models/elephant.glb.asset.json";
 import giraffe from "@/assets/models/giraffe.glb.asset.json";
-import { buildingOffset, roadSurfaceHeight, streetStations } from "./presentation";
+import { buildingGround, buildingOffset, streetStations, terrainSurfaceHeight } from "./presentation";
+import facade from "@/assets/stone-facade.jpg";
 
 const decoders = new WeakMap<THREE.WebGLRenderer, KTX2Loader>();
 function useModelAsset(url: string) {
@@ -142,7 +143,7 @@ export function DetailedCyclist({ g }: { g: Game }) {
         pedalLeg(bones[`thigh_${suffix}`], bones[`calf_${suffix}`], bones[`foot_${suffix}`], contact);
       }
       const elbow = rider.localToWorld(new THREE.Vector3(side * 0.28, 1.05 + rise * 0.12, 0.28));
-      const hand = rider.localToWorld(new THREE.Vector3(side * 0.21, 0.91, 0.51));
+      const hand = rider.localToWorld(g.towing !== null && suffix === "R" ? new THREE.Vector3(side * 0.25, 1.32, 1.03) : new THREE.Vector3(side * 0.21, 0.91, 0.51));
       aim(bones[`upperarm_${suffix}`], elbow);
       aim(bones[`forearm_${suffix}`], hand);
     }
@@ -167,12 +168,44 @@ function StreetModel({ url, s, side, g, tree }: { url: string; s: number; side: 
     copy.updateMatrixWorld(true);
     return copy;
   }, [source, tree, variant, side]);
-  const x = useMemo(() => {
-    if (tree) return side * (worldAt(s, g.level) === "zoo" ? 11 + (variant % 3) * 0.5 : 10.5);
+  const placement = useMemo(() => {
     const bounds = new THREE.Box3().setFromObject(model);
-    return buildingOffset(side, bounds.min.x, bounds.max.x);
+    const x = tree ? side * (worldAt(s, g.level) === "zoo" ? 11 + (variant % 3) * 0.5 : 10.5) : buildingOffset(side, bounds.min.x, bounds.max.x);
+    const ground = buildingGround(x, s, bounds.min.x, bounds.max.x, bounds.min.z, bounds.max.z, g.level);
+    return { x, bounds, y: tree ? terrainSurfaceHeight(x, s, g.level) : ground.top + 0.02 };
   }, [model, tree, side, s, g.level, variant]);
-  return <group name={`${tree ? "street-tree" : "street-building"}:${s}:${side}`} position={[x, roadSurfaceHeight(s, g.level), -s]} dispose={null}><primitive object={model} /></group>;
+  return <group name={`${tree ? "street-tree" : "street-building"}:${s}:${side}`} position={[placement.x, placement.y, -s]} dispose={null}>
+    <primitive object={model} />
+    {!tree && <BuildingFoundation x={placement.x} s={s} y={placement.y} bounds={placement.bounds} level={g.level} />}
+  </group>;
+}
+
+function BuildingFoundation({ x, s, y, bounds, level }: { x: number; s: number; y: number; bounds: THREE.Box3; level: Game["level"] }) {
+  const map = useTexture(facade);
+  const geometry = useMemo(() => {
+    const vertices: number[] = [], uv: number[] = [];
+    const corners = [[bounds.min.x, bounds.min.z], [bounds.max.x, bounds.min.z], [bounds.max.x, bounds.max.z], [bounds.min.x, bounds.max.z]] as const;
+    for (let edge = 0; edge < 4; edge++) {
+      const a = corners[edge], b = corners[(edge + 1) % 4];
+      if (!a || !b) continue;
+      const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      const steps = Math.ceil(length / 1.5);
+      for (let i = 0; i < steps; i++) {
+        const ax = a[0] + (b[0] - a[0]) * i / steps, az = a[1] + (b[1] - a[1]) * i / steps;
+        const bx = a[0] + (b[0] - a[0]) * (i + 1) / steps, bz = a[1] + (b[1] - a[1]) * (i + 1) / steps;
+        const ay = terrainSurfaceHeight(x + ax, s - az, level) - y - 0.08;
+        const by = terrainSurfaceHeight(x + bx, s - bz, level) - y - 0.08;
+        vertices.push(ax, 0, az, ax, ay, az, bx, 0, bz, bx, 0, bz, ax, ay, az, bx, by, bz);
+        uv.push(i / steps, 1, i / steps, 0, (i + 1) / steps, 1, (i + 1) / steps, 1, i / steps, 0, (i + 1) / steps, 0);
+      }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.Float32BufferAttribute(vertices, 3));
+    geo.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2)); geo.computeVertexNormals();
+    return geo;
+  }, [x, s, y, bounds, level]);
+  useEffect(() => () => geometry.dispose(), [geometry]);
+  return <mesh name="terrain-foundation" geometry={geometry} castShadow receiveShadow><meshStandardMaterial map={map} roughness={0.95} side={THREE.DoubleSide} /></mesh>;
 }
 
 export function DetailedStreet({ g }: { g: Game }) {
@@ -230,9 +263,9 @@ function ObstacleInstance({ o, g }: { o: Obstacle; g: Game }) {
     r.visible = ahead < 180 && ahead > -20;
     const surface = o.kind === "stream" || o.kind === "gravel";
     const vehicle = o.kind === "car" || o.kind === "tractor" || o.kind === "pickup";
-    const facing = vehicle ? (o.vx ? Math.sign(o.vx) * Math.PI / 2 : 0) : o.vx ? Math.sign(o.vx) * Math.PI / 2 : Math.PI;
+    const facing = vehicle ? (o.vx ? Math.sign(o.vx) * Math.PI / 2 : o.towStop !== undefined ? Math.PI : 0) : o.vx ? Math.sign(o.vx) * Math.PI / 2 : Math.PI;
     r.position.set(o.x, height(o.s, g.level) + (o.hit && !surface ? 0.6 : 0), -o.s);
-    r.rotation.set(vehicle && !o.vx ? Math.atan(slope(o.s, g.level)) : 0, surface ? 0 : facing, o.hit && !surface ? Math.min(1.6, g.time % 3) : 0);
+    r.rotation.set(vehicle && !o.vx ? Math.atan(slope(o.s, g.level)) * (o.towStop !== undefined ? -1 : 1) : 0, surface ? 0 : facing, o.hit && !surface ? Math.min(1.6, g.time % 3) : 0);
   });
   return <group ref={root}>
     {o.kind === "stream" || o.kind === "gravel" ? <SurfaceHazard o={o} g={g} /> : o.kind === "curb" ? <mesh position={[0, 0.15, 0]} castShadow receiveShadow><boxGeometry args={[4.5, 0.3, 0.6]} /><meshStandardMaterial color="silver" roughness={0.95} /></mesh> : <ImportedObstacle o={o} g={g} />}

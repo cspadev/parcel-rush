@@ -57,7 +57,7 @@ function GamePage() {
   return (
     <main className="relative h-dvh w-full overflow-hidden bg-background font-hud" data-scene-ready={ready ? "" : undefined}>
       <GameScene key={run} g={s} onReady={() => setReady(true)} />
-      {phase === "run" && <><Hud g={s} /><TouchControls /><Button variant="ghost" size="icon" className="absolute right-2 top-52 bg-hud/80 text-hud-foreground sm:right-4" aria-label="Back to levels" title="Back to levels" onClick={menu}><ArrowLeft className="size-4" /></Button></>}
+      {phase === "run" && <><Hud g={s} /><TouchControls g={s} /><Button variant="ghost" size="icon" className="absolute right-2 top-52 bg-hud/80 text-hud-foreground sm:right-4" aria-label="Back to levels" title="Back to levels" onClick={menu}><ArrowLeft className="size-4" /></Button></>}
       {!ready && <div className="absolute inset-0 grid place-items-center bg-background font-display text-2xl text-foreground">Pumping the tires…</div>}
       {phase === "start" && (
         <div className="absolute inset-0 grid place-items-center overflow-y-auto bg-hud/30 p-4">
