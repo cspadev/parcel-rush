@@ -64,6 +64,27 @@ export const CLIMB_END = 1100;
 export const CLIMB_RISE = 48;
 export const TOW_SPEED = 18;
 export const TOW_GAP = 4;
+/** Parked uphill lift cars: start station, lane and possible stopping stations. */
+export const TOW_RELAY: [number, number, number[]][] = [[660, 2.2, [780, 840]], [820, -2.2, [930, 990]], [980, 2.2, [1060, CLIMB_END]]];
+/** A parked lift car pulls out once the rider is this close behind it. */
+export const TOW_PULL_OUT = 30;
+
+/** Two-button scheme: Action (throw toward a locked side, else jump) and Alt (hitch when a car is in reach, else sprint). */
+export function resolveButtons(g: Game, inp: Input): Input {
+  if (inp.action === undefined && inp.alt === undefined) return inp;
+  const out: Input = { ...inp };
+  const pressed = Boolean(inp.action) && !g.held.action;
+  if (inp.action) {
+    const t = assistedDelivery(g);
+    const dir = inp.left && !inp.right ? -1 : inp.right && !inp.left ? 1 : 0;
+    if (pressed && t && dir === t.side) out.toss = true;
+    else out.hop = true;
+  }
+  const canHitch = g.towing !== null || hitchCandidate(g) !== null;
+  out.hitch = Boolean(inp.hitch) || (Boolean(inp.alt) && canHitch);
+  out.boost = Boolean(inp.boost) || (Boolean(inp.alt) && !canHitch);
+  return out;
+}
 const DOWNHILL_WAVE = 16;
 
 function climbHeight(s: number) {
@@ -89,6 +110,7 @@ export interface Obstacle {
   reacted?: boolean;
   towStop?: number;
   towStopped?: boolean;
+  towStarted?: boolean;
 }
 export interface Target {
   id: number; s: number; side: -1 | 1; kind: "mailbox" | "porch" | "kiosk";
@@ -100,7 +122,7 @@ export type SoundEvent = "toss" | "chime" | "good" | "crash" | "clang" | "shatte
 export interface Game {
   level: LevelId; trackLength: number; packageCount: number;
   refills: { s: number; collected: boolean }[];
-  held: { hop: boolean; tossL: boolean; tossR: boolean; toss: boolean };
+  held: { hop: boolean; tossL: boolean; tossR: boolean; toss: boolean; action?: boolean };
   phase: "start" | "run" | "over" | "win";
   s: number; x: number; y: number; vy: number; v: number; vx: number; lean: number;
   damage: number; packages: number; tips: number; combo: number; risk: number;
@@ -115,7 +137,7 @@ export interface Game {
   seed: number;
 }
 
-export interface Input { left: boolean; right: boolean; up: boolean; down: boolean; hop: boolean; tossL: boolean; tossR: boolean; toss?: boolean; boost?: boolean; hitch?: boolean }
+export interface Input { left: boolean; right: boolean; up: boolean; down: boolean; hop: boolean; tossL: boolean; tossR: boolean; toss?: boolean; boost?: boolean; hitch?: boolean; action?: boolean; alt?: boolean }
 
 function rng(seed: number) {
   let a = seed >>> 0;
@@ -196,9 +218,12 @@ export function generate(seed: number, level: LevelId = "city") {
     }
   }
   for (let offset = 0; offset < length; offset += TRACK_LENGTH) {
-    add("car", offset + 660, 2.2, TOW_SPEED);
-    const towCar = obstacles[obstacles.length - 1];
-    if (towCar) towCar.towStop = offset + ([850, 1000, CLIMB_END][Math.floor(r() * 3)] ?? CLIMB_END);
+    // A relay of parked lift cars: each pulls out as the rider approaches, so a stopped driver can be swapped for the next.
+    for (const [start, x, stops] of TOW_RELAY) {
+      add("car", offset + start, x, TOW_SPEED);
+      const towCar = obstacles[obstacles.length - 1];
+      if (towCar) towCar.towStop = offset + (stops[Math.floor(r() * stops.length)] ?? CLIMB_END);
+    }
     // Wild packs enter from opposite verges in every world, not just the park.
     for (const s of [380, 1120, 2220]) {
       add("dog", offset + s, -5.8, 0, 2);
@@ -307,8 +332,10 @@ export function hitchCandidate(g: Game) {
   return g.obstacles.find((o) => o.towStop !== undefined && !o.towStopped && !o.hit && o.s - g.s >= TOW_GAP - 0.5 && o.s - g.s <= 12 && Math.abs(o.x - g.x) <= 2.6) ?? null;
 }
 
-export function step(g: Game, inp: Input, dtRaw: number) {
+export function step(g: Game, rawInp: Input, dtRaw: number) {
   if (g.phase !== "run") return;
+  const inp = resolveButtons(g, rawInp);
+  const altHeld = Boolean(rawInp.alt);
   const dt = Math.min(dtRaw, 0.05);
   g.time += dt;
   g.weatherTime += dt;
@@ -334,11 +361,13 @@ export function step(g: Game, inp: Input, dtRaw: number) {
     g.sounds.push("hop");
     pop(g, "STAND & SPRINT!", "great");
   }
-  g.boostHeld = Boolean(inp.boost);
+  g.boostHeld = Boolean(inp.boost) || altHeld;
   if (inp.down) g.boostTime = 0;
   // Tow traffic advances exactly once, including its final braking approach.
   for (const car of g.obstacles) {
     if (car.towStop === undefined || car.towStopped || Math.abs(car.s - g.s) > 140) continue;
+    if (!car.towStarted && car.s - g.s > TOW_PULL_OUT) continue;
+    car.towStarted = true;
     car.vs = Math.min(TOW_SPEED, Math.max(2, (car.towStop - car.s) * 2));
     car.s = Math.min(car.towStop, car.s + car.vs * dt);
     if (car.s >= car.towStop) { car.towStopped = true; car.vs = 0; }
@@ -394,7 +423,7 @@ export function step(g: Game, inp: Input, dtRaw: number) {
     if (inp.tossL && !g.held.tossL) toss(g, -1);
     if (inp.tossR && !g.held.tossR) toss(g, 1);
   }
-  g.held = { hop: inp.hop, tossL: inp.tossL, tossR: inp.tossR, toss: Boolean(inp.toss) };
+  g.held = { hop: inp.hop, tossL: inp.tossL, tossR: inp.tossR, toss: Boolean(inp.toss), action: Boolean(rawInp.action) };
 
   const kmh = g.v * 3.6;
   g.topSpeed = Math.max(g.topSpeed, kmh);

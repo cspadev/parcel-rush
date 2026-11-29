@@ -53,12 +53,35 @@ describe("uphill car hitching", () => {
       step(g, { ...idle, hitch: true }, 0.05); expect(g.towing).toBeNull();
     }
   });
-  it("every world has a tow car with a stopping station on its climb", () => {
+  it("every world has a relay of three lift cars along its climb", () => {
     for (const level of ["city", "zoo", "village", "all"] as const) {
       const cars = generate(4, level).obstacles.filter((o) => o.towStop !== undefined);
-      expect(cars).toHaveLength(level === "all" ? 3 : 1);
-      cars.forEach((car, i) => { expect(car.s).toBe(i * 3000 + 660); expect(car.towStop).toBeGreaterThanOrEqual(i * 3000 + 850); expect(car.towStop).toBeLessThanOrEqual(i * 3000 + 1100); });
+      expect(cars).toHaveLength(level === "all" ? 9 : 3);
+      cars.forEach((car) => { expect(car.towStop!).toBeGreaterThan(car.s); expect(car.towStop! % 3000).toBeLessThanOrEqual(1100); });
     }
+  });
+  it("a parked lift car waits until the rider is close, then pulls out", () => {
+    const g = newGame(1, "city"); g.phase = "run"; g.s = 500; g.v = 10;
+    g.obstacles = [{ id: 901, kind: "car", s: 600, x: 2.2, vs: 18, vx: 0, w: 2, d: 4.2, hopable: false, hit: false, passed: false, towStop: 900 }];
+    const car = g.obstacles[0]!;
+    step(g, idle, 0.05); expect(car.s).toBe(600);
+    g.s = 580; step(g, idle, 0.05); expect(car.s).toBeGreaterThan(600);
+  });
+  it("one action button: jumps alone, throws toward the locked side, and Alt hitches before boosting", () => {
+    const g = newGame(1, "city"); g.phase = "run"; g.s = 100; g.v = 10; g.obstacles = [];
+    g.targets = [{ ...g.targets[0]!, s: 120, side: 1, delivered: false }];
+    const pk = g.packages;
+    step(g, { ...idle, action: true, left: true }, 0.016);
+    expect(g.packages).toBe(pk); expect(g.vy).toBeGreaterThan(0);
+    const h = newGame(1, "city"); h.phase = "run"; h.s = 100; h.v = 10; h.obstacles = [];
+    h.targets = [{ ...h.targets[0]!, s: 120, side: 1, delivered: false }];
+    step(h, { ...idle, action: true, right: true }, 0.016);
+    expect(h.packages).toBe(pk - 1); expect(h.vy).toBe(0);
+    const b = newGame(1, "city"); b.phase = "run"; b.s = 100; b.v = 10; b.obstacles = [];
+    step(b, { ...idle, alt: true }, 0.016); expect(b.boostTime).toBeGreaterThan(0);
+    const c = newGame(1, "city"); c.phase = "run"; c.s = 704; c.x = 2.2; c.v = 15;
+    c.obstacles = [{ id: 902, kind: "car", s: 712, x: 2.2, vs: 18, vx: 0, w: 2, d: 4.2, hopable: false, hit: false, passed: false, towStop: 1000 }];
+    step(c, { ...idle, alt: true }, 0.016); expect(c.towing).toBe(902); expect(c.boostTime).toBe(0);
   });
 });
 describe("animal collisions and fast downhill worlds", () => {
