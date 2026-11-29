@@ -1,4 +1,5 @@
 # Faster, richer riding
+- [x] Make lift cars pull over before stopping and release riders with safe inward clearance; 59 tests pass, including both sides in every world, and live Shift hitch/stop/pedal-past reads back zero damage. Visual capture still times out in software WebGL; hardware appearance remains unverified.
 - [x] Ground upright houses across their full terrain footprint, including background buildings.
 - [x] Add an uphill section and hold-to-hitch cars that stop before or at the crest.
 - [x] Test terrain/hitch rules: 55 tests pass; live keyboard hitch reads back HOLDING ON, 65 km/h and zero cargo damage.

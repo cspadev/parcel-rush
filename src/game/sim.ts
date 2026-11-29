@@ -64,6 +64,8 @@ export const CLIMB_END = 1100;
 export const CLIMB_RISE = 48;
 export const TOW_SPEED = 18;
 export const TOW_GAP = 4;
+export const TOW_PULLOVER_DISTANCE = 18;
+export const TOW_DROPOFF_CLEARANCE = 0.85; // rider collision radius plus a safe passing gap
 /** Parked uphill lift cars: start station, lane and possible stopping stations. */
 export const TOW_RELAY: [number, number, number[]][] = [[660, 2.2, [780, 840]], [820, -2.2, [930, 990]], [980, 2.2, [1060, CLIMB_END]]];
 /** A parked lift car pulls out once the rider is this close behind it. */
@@ -111,6 +113,7 @@ export interface Obstacle {
   towStop?: number;
   towStopped?: boolean;
   towStarted?: boolean;
+  towLane?: number;
 }
 export interface Target {
   id: number; s: number; side: -1 | 1; kind: "mailbox" | "porch" | "kiosk";
@@ -368,13 +371,24 @@ export function step(g: Game, rawInp: Input, dtRaw: number) {
     if (car.towStop === undefined || car.towStopped || Math.abs(car.s - g.s) > 140) continue;
     if (!car.towStarted && car.s - g.s > TOW_PULL_OUT) continue;
     car.towStarted = true;
+    car.towLane ??= car.x;
     car.vs = Math.min(TOW_SPEED, Math.max(2, (car.towStop - car.s) * 2));
     car.s = Math.min(car.towStop, car.s + car.vs * dt);
+    const side = car.towLane < 0 ? -1 : 1;
+    const shoulder = side * (ROAD_HALF - car.w / 2 - 0.15);
+    const pullOver = Math.max(0, Math.min(1, 1 - (car.towStop - car.s) / TOW_PULLOVER_DISTANCE));
+    car.x = car.towLane + (shoulder - car.towLane) * pullOver * pullOver * (3 - 2 * pullOver);
     if (car.s >= car.towStop) { car.towStopped = true; car.vs = 0; }
   }
   let tow = g.obstacles.find((o) => o.id === g.towing) ?? null;
   if (tow && (!inp.hitch || inp.down || inp.hop || inp.left || inp.right || tow.towStopped || tow.hit)) {
-    if (tow.towStopped) pop(g, "DRIVER STOPPED · PEDAL ON!", "info");
+    if (tow.towStopped) {
+      // Drop off on the inward side of the parked car, not behind its bumper.
+      const side = tow.x < 0 ? -1 : 1;
+      g.x = Math.max(-ROAD_HALF + 0.35, Math.min(ROAD_HALF - 0.35, tow.x - side * (tow.w / 2 + TOW_DROPOFF_CLEARANCE)));
+      g.vx = 0;
+      pop(g, "DRIVER STOPPED · PEDAL ON!", "info");
+    }
     g.towing = null; tow = null;
   }
   if (!tow && inp.hitch && !inp.down && !inp.hop && !inp.left && !inp.right) {
@@ -390,7 +404,7 @@ export function step(g: Game, rawInp: Input, dtRaw: number) {
   if (g.y > 0) a = -DRAG * g.v * g.v;
   g.v = Math.max(inp.down ? 0 : 2, g.v + a * dt);
   g.s += g.v * dt;
-  if (tow) { g.v = tow.vs; g.s = tow.s - TOW_GAP; g.x = tow.x; g.vx = 0; }
+  if (tow) { g.v = tow.vs; g.s = tow.s - TOW_GAP; g.x = tow.towLane ?? tow.x; g.vx = 0; }
   while (g.checkpoint * CHECKPOINT_INTERVAL <= g.s && g.checkpoint * CHECKPOINT_INTERVAL < g.trackLength) {
     g.checkpoint++;
     g.checkpointTime = CHECKPOINT_TIME;

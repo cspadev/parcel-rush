@@ -24,7 +24,10 @@ describe("uphill car hitching", () => {
   });
   it("drivers stop before or at the summit and force the player to pedal alone", () => {
     for (const stop of [850, 1000, 1100]) {
-      const g = setup(stop); g.s = stop - 5;
+      const g = setup(stop);
+      step(g, { ...idle, hitch: true }, 0.05);
+      expect(g.towing).toBe(900);
+      g.s = stop - 5;
       const car = g.obstacles[0]; if (!car) throw new Error("Missing car"); car.s = stop - 1;
       step(g, { ...idle, hitch: true }, 0.05);
       expect(g.towing).toBe(900);
@@ -42,6 +45,39 @@ describe("uphill car hitching", () => {
       step(g, { ...idle, hitch: Object.keys(action).length > 0, ...action }, 0.05);
       expect(g.towing).toBeNull();
     }
+  });
+  it("stopping lift cars pull over on either side and leave a safe riding gap inside the road", () => {
+    for (const level of ["city", "zoo", "village", "all"] as const) {
+      for (const side of [-1, 1]) {
+        const g = setup(850); g.level = level; g.x = side * 2.2;
+        const car = g.obstacles[0]; if (!car) throw new Error("Missing car");
+        car.x = g.x; car.s = 836; g.s = 832;
+        step(g, { ...idle, alt: true }, 0.05);
+        expect(g.towing).toBe(car.id);
+        expect(side * car.x).toBeGreaterThan(2.2);
+        expect(g.x).toBe(side * 2.2);
+        for (let i = 0; i < 200 && g.towing !== null; i++) step(g, { ...idle, alt: true }, 0.05);
+        expect(car.towStopped).toBe(true);
+        expect(g.towing).toBeNull();
+        expect(Math.abs(car.x) + car.w / 2).toBeLessThan(6.2);
+        expect(Math.abs(g.x) + 0.35).toBeLessThan(6.2);
+        expect(side * g.x).toBeLessThan(side * car.x);
+        expect(Math.abs(car.x - g.x)).toBeGreaterThan(car.w / 2 + 0.35);
+        for (let i = 0; i < 200; i++) step(g, { ...idle, up: true, alt: true }, 0.05);
+        expect(g.s).toBeGreaterThan(car.s + car.d / 2 + 0.6);
+        expect(g.damage).toBe(0);
+        expect(car.hit).toBe(false);
+        expect(g.sounds).not.toContain("crash");
+        expect(g.boostTime).toBe(0);
+      }
+    }
+  });
+  it("parked lift cars still collide when the rider steers into them", () => {
+    const g = setup(); const car = g.obstacles[0]; if (!car) throw new Error("Missing car");
+    car.towStopped = true; car.vs = 0; g.s = car.s - 0.5;
+    step(g, idle, 0.05);
+    expect(g.damage).toBe(28);
+    expect(car.hit).toBe(true);
   });
   it("does not hitch an oncoming, distant, stopped or airborne car", () => {
     for (const state of ["oncoming", "distant", "stopped", "airborne"] as const) {
