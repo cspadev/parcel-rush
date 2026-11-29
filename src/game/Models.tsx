@@ -28,6 +28,7 @@ import barn from "@/assets/models/hay-barn.glb.asset.json";
 import apple from "@/assets/models/red-apple.glb.asset.json";
 import elephant from "@/assets/models/elephant.glb.asset.json";
 import giraffe from "@/assets/models/giraffe.glb.asset.json";
+import fallenLog from "@/assets/models/fallen-log.glb.asset.json";
 import { buildingGround, buildingOffset, streetStations, terrainSurfaceHeight } from "./presentation";
 import facade from "@/assets/stone-facade.jpg";
 
@@ -220,7 +221,8 @@ export function DetailedStreet({ g }: { g: Game }) {
   </>;
 }
 
-const obstacleAssets: Record<Exclude<ObKind, "curb" | "stream" | "gravel">, { url: string; height: number }> = {
+const obstacleAssets: Record<Exclude<ObKind, "stream" | "gravel">, { url: string; height: number }> = {
+  curb: { url: fallenLog.url, height: 0.3 },
   car: { url: sedan.url, height: 1.24 },
   tractor: { url: tractor.url, height: 2.6 },
   pickup: { url: pickup.url, height: 1.65 },
@@ -238,9 +240,23 @@ const obstacleAssets: Record<Exclude<ObKind, "curb" | "stream" | "gravel">, { ur
 };
 
 function ImportedObstacle({ o, g }: { o: Obstacle; g: Game }) {
-  const spec = obstacleAssets[o.kind === "curb" || o.kind === "stream" || o.kind === "gravel" ? "bench" : o.kind];
+  const spec = obstacleAssets[o.kind === "stream" || o.kind === "gravel" ? "bench" : o.kind];
   const asset = useModelAsset(spec.url);
-  const model = useMemo(() => copyModel(asset.scene, spec.height), [asset.scene, spec.height]);
+  const model = useMemo(() => {
+    if (o.kind !== "curb") return copyModel(asset.scene, spec.height);
+    // Retain the low hurdle's collision footprint, but draw bark and cut ends instead of a box.
+    const log = copyModel(asset.scene);
+    const bounds = new THREE.Box3().setFromObject(log);
+    const size = bounds.getSize(new THREE.Vector3());
+    const center = bounds.getCenter(new THREE.Vector3());
+    const scale = new THREE.Vector3(o.w / Math.max(size.x, 0.01), spec.height / Math.max(size.y, 0.01), o.d / Math.max(size.z, 0.01));
+    log.scale.multiply(scale);
+    log.position.set(-center.x * scale.x, -bounds.min.y * scale.y, -center.z * scale.z);
+    const wrapper = new THREE.Group();
+    wrapper.name = `fallen-log:${o.id}`;
+    wrapper.add(log);
+    return wrapper;
+  }, [asset.scene, spec.height, o.kind, o.w, o.d, o.id]);
   const fruitModels = useMemo(() => o.kind === "fruit" ? Array.from({ length: 7 }, () => model.clone(true)) : [], [model, o.kind]);
   const mixer = useMemo(() => {
     const m = new THREE.AnimationMixer(model);
@@ -265,10 +281,10 @@ function ObstacleInstance({ o, g }: { o: Obstacle; g: Game }) {
     const vehicle = o.kind === "car" || o.kind === "tractor" || o.kind === "pickup";
     const facing = vehicle ? (o.vx ? Math.sign(o.vx) * Math.PI / 2 : o.towStop !== undefined ? Math.PI : 0) : o.vx ? Math.sign(o.vx) * Math.PI / 2 : Math.PI;
     r.position.set(o.x, height(o.s, g.level) + (o.hit && !surface ? 0.6 : 0), -o.s);
-    r.rotation.set(vehicle && !o.vx ? Math.atan(slope(o.s, g.level)) : 0, surface ? 0 : facing, o.hit && !surface ? Math.min(1.6, g.time % 3) : 0);
+    r.rotation.set((vehicle && !o.vx) || o.kind === "curb" ? Math.atan(slope(o.s, g.level)) : 0, surface ? 0 : facing, o.hit && !surface ? Math.min(1.6, g.time % 3) : 0);
   });
   return <group ref={root}>
-    {o.kind === "stream" || o.kind === "gravel" ? <SurfaceHazard o={o} g={g} /> : o.kind === "curb" ? <mesh position={[0, 0.15, 0]} castShadow receiveShadow><boxGeometry args={[4.5, 0.3, 0.6]} /><meshStandardMaterial color="silver" roughness={0.95} /></mesh> : <ImportedObstacle o={o} g={g} />}
+    {o.kind === "stream" || o.kind === "gravel" ? <SurfaceHazard o={o} g={g} /> : <ImportedObstacle o={o} g={g} />}
   </group>;
 }
 

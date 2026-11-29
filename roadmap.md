@@ -8,6 +8,8 @@
 - [x] Verify riding and sprint rules plus desktop/mobile rendering.
 
 # Road readability and obstacle detail
+- [x] Replace block-shaped curb obstacles with detailed CC0 fallen logs fitted to the same footprint and road pitch; 57 rule/control/placement tests pass and build OK.
+- [ ] Check fallen-log appearance on hardware: live riding state loads, but both desktop and phone screenshot captures stall in software WebGL.
 - [x] Make center-line paint follow the road surface without raised geometry.
 - [x] Replace primitive obstacles with detailed CC0 models.
 - [x] Add earlier delivery guidance and visible destination markers.

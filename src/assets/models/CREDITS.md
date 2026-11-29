@@ -1,4 +1,5 @@
 # CC0 models and materials
+- Fallen Spruce Log: https://tevy.dev/models.json (fallen-log, v1) — CC0-1.0 verified in model metadata; detailed LOD1, used for low road hurdles.
 - Road Bicycle: https://tevy.dev/models/road-bicycle.json — CC0-1.0, detailed LOD0.
 - Cyclist: https://tevy.dev/models/cyclist.json — CC0-1.0, detailed LOD0; custom riding pose.
 - Apartment Block: https://tevy.dev/models/apartment-block.json — CC0-1.0, LOD1.
